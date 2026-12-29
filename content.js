@@ -1,0 +1,2813 @@
+(() => {
+  'use strict';
+
+  if (window.__watchBuddyLoaded) return;
+  window.__watchBuddyLoaded = true;
+
+  // ---------------------------------------------------------------------------
+  // Constants
+  // ---------------------------------------------------------------------------
+  const STORAGE_KEY_THEME = 'wb_theme';
+  const STORAGE_KEY_SHOW_BIBLES = 'wb_show_bibles';
+  const STORAGE_KEY_ACTIVE_BIBLE = 'wb_active_bible_id';
+  const DEFAULT_THEME = 'slate';
+  const DEFAULT_FOCUSED_PROMPT = 'Explain the focused phrase in this sentence.';
+  const MAX_BUFFER_LINES = 15;
+  const SPOILER_SLACK_SEC = 0.5;
+  const REWIND_THRESHOLD_SEC = 2;
+  const SCRUB_JUMP_THRESHOLD_SEC = 20;
+  const PROGRESSIVE_MERGE_SEC = 8;
+  const CAPTURE_THROTTLE_MS = 80;
+  const TOKEN_REGEX = /([\p{L}\p{N}]+(?:['’\-–][\p{L}\p{N}]+)*)/gu;
+
+  const NO_TRACK_MESSAGE = 'No text track detected — screenshot will be sent to Gemini';
+  const TRANSLATING_MESSAGE = 'Translating…';
+  const TRANSLATOR_UNAVAILABLE_MESSAGE = 'Local translator unavailable';
+
+  const SOURCE_LABELS = {
+    timedtext: 'Full track',
+    vtt: 'Full track',
+    youtube: 'YouTube',
+    track: 'Track',
+    dom: 'Overlay',
+    manual: 'Manual'
+  };
+
+  const GENERIC_CAPTION_SELECTORS = [
+    '.vjs-text-track-cue',
+    '.vjs-text-track-display',
+    '.plyr__captions',
+    '.jw-text-track-container',
+    '.shaka-text-container',
+    '.bmpui-ui-subtitle-overlay',
+    '[data-testid*="subtitle"]',
+    '[data-testid*="caption"]',
+    '[class*="subtitle-text"]',
+    '[class*="caption-text"]'
+  ];
+
+  // ---------------------------------------------------------------------------
+  // SVG Icons
+  // ---------------------------------------------------------------------------
+  const ICONS = {
+    moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
+    sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>',
+    wrap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="m9 10 2 2 4-4"/></svg>',
+    reset: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
+    close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+    send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>',
+    settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>'
+  };
+
+  const Store = globalThis.WatchBuddyStorage;
+  const STARTER_BIBLE_TEMPLATE = `## Premise, Factions & Glossary\n- \n\n## Current Plot State\n- \n\n## Friction Log\n- `;
+
+  // ---------------------------------------------------------------------------
+  // State
+  // ---------------------------------------------------------------------------
+  let currentTheme = DEFAULT_THEME;
+  let isOpen = false;
+  let activeVideo = null;
+  let pausedByExtension = false;
+  let theaterState = null; // { video, styleAttr }
+  let hostEl = null;
+  let shadow = null;
+  let refs = null;
+  let toastTimer = null;
+  let activeBibleName = 'General Russian';
+  let isGeminiLoading = false;
+  let isWrappingEpisode = false;
+  let sessionLoadedForUrl = '';
+  let isSettingsOpen = false;
+  let editingBibleId = null;
+  let settingsState = {
+    theme: DEFAULT_THEME,
+    apiKey: '',
+    modelPreset: Store?.DEFAULT_MODEL || 'gemini-3.5-flash-lite',
+    customModel: '',
+    showBibles: [],
+    activeBibleId: ''
+  };
+
+  // Phase 2: Subtitle buffer & SPA state
+  let lastUrl = location.href;
+  let fullTrackCues = null; // { cues: [{ text, time, endTime, source }], source, url, lang }
+  let manualEntries = []; // [{ text, time, source: 'manual' }]
+  let subtitleBuffer = []; // live DOM fallback buffer: [{ text, time, source }]
+  let displayedLine = null; // { text, time, source } | null
+  let manualOverride = false;
+  let isManualOpen = false;
+  let isBufferOpen = false;
+  let lastObservedTime = 0;
+  let captureTimer = null;
+  let mutationObserver = null;
+  const observedVideos = new WeakSet();
+  const observedTracks = new WeakSet();
+
+  // Phase 2: Local translation state
+  const translationCache = new Map(); // normalizedText -> { text, provider }
+  let translationReqId = 0;
+  let onDeviceTranslatorPromise = null;
+
+  // Phase 3: Token selection & dictionary card state
+  let currentRawLine = '';
+  let currentTokens = []; // [{ idx, text, startOffset, endOffset, el }]
+  let isDraggingTokens = false;
+  let dragStartIdx = -1;
+  let dragEndIdx = -1;
+  let selectionRange = null; // { start, end } | null
+  let focusedSpan = '';
+  let suppressNextClearClick = false;
+  const dictCache = new Map(); // word.toLowerCase() -> response
+  let dictReqId = 0;
+
+  // ---------------------------------------------------------------------------
+  // Utilities
+  // ---------------------------------------------------------------------------
+  function truncate(text, maxLen) {
+    const clean = text.trim().replace(/\s+/g, ' ');
+    return clean.length > maxLen ? `${clean.slice(0, maxLen - 1)}…` : clean;
+  }
+
+  function formatTimestamp(seconds) {
+    if (!Number.isFinite(seconds) || seconds < 0) {
+      return '00:00';
+    }
+    const total = Math.floor(seconds);
+    const hrs = Math.floor(total / 3600);
+    const mins = Math.floor((total % 3600) / 60);
+    const secs = total % 60;
+    const mm = String(mins).padStart(2, '0');
+    const ss = String(secs).padStart(2, '0');
+    return hrs > 0 ? `${hrs}:${mm}:${ss}` : `${mm}:${ss}`;
+  }
+
+  function normalizeTheme(value) {
+    return value === 'paper' ? 'paper' : 'slate';
+  }
+
+  function getFullscreenElement() {
+    return document.fullscreenElement || document.webkitFullscreenElement || null;
+  }
+
+  function isElementVisible(el) {
+    if (!el || !el.isConnected) return false;
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  }
+
+  function isInsideHost(node) {
+    if (!hostEl || !node) return false;
+    const el = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+    return Boolean(el && hostEl.contains(el));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Theme persistence & sync
+  // ---------------------------------------------------------------------------
+  function loadTheme() {
+    try {
+      if (!chrome?.storage?.local) return;
+      chrome.storage.local.get([STORAGE_KEY_THEME], (result) => {
+        if (chrome.runtime?.lastError) return;
+        const saved = normalizeTheme(result?.[STORAGE_KEY_THEME]);
+        applyTheme(saved, false);
+      });
+    } catch {
+      // Restricted iframe context; keep default theme.
+    }
+  }
+
+  function saveTheme(theme) {
+    try {
+      if (!chrome?.storage?.local) return;
+      chrome.storage.local.set({ [STORAGE_KEY_THEME]: theme }, () => {
+        void chrome.runtime?.lastError;
+      });
+    } catch {
+      // Ignore storage errors in restricted frames.
+    }
+  }
+
+  function applyTheme(theme, persist = false) {
+    currentTheme = normalizeTheme(theme);
+    settingsState.theme = currentTheme;
+    if (refs?.root) {
+      refs.root.dataset.theme = currentTheme;
+    }
+    if (refs?.themeSlateBtn && refs?.themePaperBtn) {
+      refs.themeSlateBtn.classList.toggle('wb-active', currentTheme === 'slate');
+      refs.themePaperBtn.classList.toggle('wb-active', currentTheme === 'paper');
+      refs.themeSlateBtn.setAttribute('aria-pressed', String(currentTheme === 'slate'));
+      refs.themePaperBtn.setAttribute('aria-pressed', String(currentTheme === 'paper'));
+    }
+    if (persist) {
+      saveTheme(currentTheme);
+    }
+  }
+
+  function toggleTheme() {
+    const next = currentTheme === 'slate' ? 'paper' : 'slate';
+    applyTheme(next, true);
+  }
+
+  function applyBadgeName(name) {
+    activeBibleName = String(name || '').trim() || 'General Russian';
+    if (refs?.badgeText) {
+      refs.badgeText.textContent = activeBibleName;
+      refs.badge.title = `Active Show Bible: ${activeBibleName}`;
+    }
+  }
+
+  function resolveActiveBibleFromStorage(showBibles, activeId) {
+    if (!activeId || !Array.isArray(showBibles)) return 'General Russian';
+    const match = showBibles.find((b) => b && b.id === activeId);
+    return match?.name || 'General Russian';
+  }
+
+  function loadInitialSettings() {
+    try {
+      if (!chrome?.storage?.local) return;
+      chrome.storage.local.get(
+        [STORAGE_KEY_THEME, STORAGE_KEY_SHOW_BIBLES, STORAGE_KEY_ACTIVE_BIBLE],
+        (result) => {
+          if (chrome.runtime?.lastError) return;
+          applyTheme(normalizeTheme(result?.[STORAGE_KEY_THEME]), false);
+          applyBadgeName(
+            resolveActiveBibleFromStorage(
+              result?.[STORAGE_KEY_SHOW_BIBLES],
+              result?.[STORAGE_KEY_ACTIVE_BIBLE]
+            )
+          );
+        }
+      );
+    } catch {
+      // Restricted iframe context; keep defaults.
+    }
+  }
+
+  function refreshActiveBibleBadge() {
+    try {
+      if (!chrome?.storage?.local) return;
+      chrome.storage.local.get([STORAGE_KEY_SHOW_BIBLES, STORAGE_KEY_ACTIVE_BIBLE], (result) => {
+        if (chrome.runtime?.lastError) return;
+        applyBadgeName(
+          resolveActiveBibleFromStorage(
+            result?.[STORAGE_KEY_SHOW_BIBLES],
+            result?.[STORAGE_KEY_ACTIVE_BIBLE]
+          )
+        );
+      });
+    } catch {
+      // Ignore restricted context.
+    }
+  }
+
+  try {
+    chrome?.storage?.onChanged?.addListener((changes, areaName) => {
+      if (areaName !== 'local') return;
+      if (changes[STORAGE_KEY_THEME]) {
+        applyTheme(changes[STORAGE_KEY_THEME].newValue, false);
+      }
+      if (changes[STORAGE_KEY_SHOW_BIBLES] || changes[STORAGE_KEY_ACTIVE_BIBLE]) {
+        refreshActiveBibleBadge();
+        if (isSettingsOpen) {
+          refreshSettingsSheet();
+        }
+      }
+    });
+  } catch {
+    // Ignore if storage API is unavailable.
+  }
+
+  // ---------------------------------------------------------------------------
+  // Video discovery
+  // ---------------------------------------------------------------------------
+  function isVisibleVideo(video) {
+    return isElementVisible(video);
+  }
+
+  function findActiveVideo() {
+    const videos = Array.from(document.querySelectorAll('video'));
+    if (videos.length === 0) return null;
+
+    // 1. Currently playing video
+    const playing = videos.filter((v) => !v.paused && !v.ended && v.readyState >= 2);
+    if (playing.length === 1) return playing[0];
+    if (playing.length > 1) {
+      return playing.sort((a, b) => {
+        const ra = a.getBoundingClientRect();
+        const rb = b.getBoundingClientRect();
+        return rb.width * rb.height - ra.width * ra.height;
+      })[0];
+    }
+
+    // 2. Previously tracked video if still connected
+    if (activeVideo && activeVideo.isConnected) {
+      return activeVideo;
+    }
+
+    // 3. Largest visible video element
+    const visible = videos.filter(isVisibleVideo);
+    if (visible.length > 0) {
+      return visible.sort((a, b) => {
+        const ra = a.getBoundingClientRect();
+        const rb = b.getBoundingClientRect();
+        return rb.width * rb.height - ra.width * ra.height;
+      })[0];
+    }
+
+    return videos[0];
+  }
+
+  // ---------------------------------------------------------------------------
+  // Phase 2: 3-Tier Spoiler-Locked Subtitle Capture
+  // ---------------------------------------------------------------------------
+  function normalizeSubtitleText(raw) {
+    if (typeof raw !== 'string') return '';
+    return raw
+      .replace(/\{[^}]*\}/g, ' ') // strip SSA/ASS override tags
+      .replace(/<[^>]+>/g, ' ') // strip HTML / VTT inline tags
+      .replace(/[\r\n\t]+/g, ' ')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  }
+
+  function resetSubtitleStateForNavigation() {
+    fullTrackCues = null;
+    manualEntries = [];
+    subtitleBuffer = [];
+    displayedLine = null;
+    manualOverride = false;
+    lastObservedTime = 0;
+    translationCache.clear();
+    translationReqId += 1;
+    clearTokenSelection();
+    if (refs && isOpen) {
+      renderCurrentLine(null);
+      updateMetaAndBufferUI();
+    }
+    sessionLoadedForUrl = '';
+    if (refs?.messages) {
+      refs.messages.replaceChildren();
+    }
+  }
+
+  function checkSpaNavigation() {
+    if (location.href !== lastUrl) {
+      lastUrl = location.href;
+      resetSubtitleStateForNavigation();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Phase 2 Upgrade: Full-Track Parsers & Dynamic Spoiler-Locked Slicing
+  // ---------------------------------------------------------------------------
+  function parseTimecode(raw) {
+    if (typeof raw !== 'string') return NaN;
+    const cleaned = raw.trim().replace(',', '.');
+    const parts = cleaned.split(':').map(Number);
+    if (parts.some((n) => !Number.isFinite(n))) return NaN;
+    if (parts.length === 3) {
+      return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    }
+    if (parts.length === 2) {
+      return parts[0] * 60 + parts[1];
+    }
+    return NaN;
+  }
+
+  function dedupeAndSortCues(rawCues) {
+    const sorted = rawCues
+      .filter((c) => c && c.text && Number.isFinite(c.time) && c.time >= 0)
+      .sort((a, b) => a.time - b.time || (a.endTime || 0) - (b.endTime || 0));
+
+    const result = [];
+    for (const cue of sorted) {
+      const prev = result[result.length - 1];
+      if (prev) {
+        if (prev.text === cue.text && Math.abs(cue.time - prev.time) <= 2) {
+          if ((cue.endTime || 0) > (prev.endTime || 0)) {
+            prev.endTime = cue.endTime;
+          }
+          continue;
+        }
+        if (
+          Math.abs(cue.time - prev.time) <= 1.2 &&
+          cue.text.startsWith(prev.text)
+        ) {
+          prev.text = cue.text;
+          if ((cue.endTime || 0) > (prev.endTime || 0)) {
+            prev.endTime = cue.endTime;
+          }
+          continue;
+        }
+      }
+      result.push(cue);
+    }
+    return result;
+  }
+
+  function parseYouTubeJson3(body) {
+    let data;
+    try {
+      data = JSON.parse(body);
+    } catch {
+      return [];
+    }
+    const events = Array.isArray(data?.events) ? data.events : [];
+    const cues = [];
+    for (const ev of events) {
+      if (!Array.isArray(ev?.segs)) continue;
+      const joined = ev.segs.map((s) => (typeof s?.utf8 === 'string' ? s.utf8 : '')).join('');
+      const text = normalizeSubtitleText(joined);
+      if (!text) continue;
+      const startMs = Number(ev.tStartMs);
+      if (!Number.isFinite(startMs) || startMs < 0) continue;
+      const durMs = Number(ev.dDurationMs);
+      const time = startMs / 1000;
+      const endTime = Number.isFinite(durMs) && durMs > 0 ? (startMs + durMs) / 1000 : time;
+      cues.push({ text, time, endTime, source: 'timedtext' });
+    }
+    return dedupeAndSortCues(cues);
+  }
+
+  function parseYouTubeXml(body) {
+    let doc;
+    try {
+      doc = new DOMParser().parseFromString(body, 'text/xml');
+    } catch {
+      return [];
+    }
+    const cues = [];
+
+    // Classic <text start="sec" dur="sec">
+    const textNodes = doc.getElementsByTagName('text');
+    for (let i = 0; i < textNodes.length; i += 1) {
+      const node = textNodes[i];
+      const text = normalizeSubtitleText(node.textContent || '');
+      const start = parseFloat(node.getAttribute('start') || '');
+      const dur = parseFloat(node.getAttribute('dur') || '0');
+      if (!text || !Number.isFinite(start) || start < 0) continue;
+      const endTime = Number.isFinite(dur) && dur > 0 ? start + dur : start;
+      cues.push({ text, time: start, endTime, source: 'timedtext' });
+    }
+
+    // Modern timedtext srv3 <p t="ms" d="ms">
+    if (cues.length === 0) {
+      const pNodes = doc.getElementsByTagName('p');
+      for (let i = 0; i < pNodes.length; i += 1) {
+        const node = pNodes[i];
+        const text = normalizeSubtitleText(node.textContent || '');
+        const tMs = parseFloat(node.getAttribute('t') || '');
+        const dMs = parseFloat(node.getAttribute('d') || '0');
+        if (!text || !Number.isFinite(tMs) || tMs < 0) continue;
+        const time = tMs / 1000;
+        const endTime = Number.isFinite(dMs) && dMs > 0 ? (tMs + dMs) / 1000 : time;
+        cues.push({ text, time, endTime, source: 'timedtext' });
+      }
+    }
+
+    return dedupeAndSortCues(cues);
+  }
+
+  function parseVttOrSrt(body, source = 'vtt') {
+    const blocks = String(body || '')
+      .replace(/^\uFEFF/, '')
+      .replace(/\r\n/g, '\n')
+      .replace(/\r/g, '\n')
+      .split(/\n{2,}/);
+
+    const cues = [];
+    for (const block of blocks) {
+      const lines = block
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean);
+      if (lines.length === 0) continue;
+      if (/^(WEBVTT|NOTE|STYLE|REGION)\b/i.test(lines[0])) continue;
+
+      const arrowIdx = lines.findIndex((l) => l.includes('-->'));
+      if (arrowIdx === -1) continue;
+
+      const [startRaw, endAndSettings] = lines[arrowIdx].split('-->');
+      const endRaw = (endAndSettings || '').trim().split(/\s+/)[0];
+      const time = parseTimecode(startRaw);
+      const endTime = parseTimecode(endRaw);
+      if (!Number.isFinite(time) || time < 0) continue;
+
+      const text = normalizeSubtitleText(lines.slice(arrowIdx + 1).join(' '));
+      if (!text) continue;
+
+      cues.push({
+        text,
+        time,
+        endTime: Number.isFinite(endTime) && endTime >= time ? endTime : time,
+        source
+      });
+    }
+
+    return dedupeAndSortCues(cues);
+  }
+
+  function extractLangParam(url) {
+    try {
+      const u = new URL(url, location.href);
+      return (u.searchParams.get('tlang') || u.searchParams.get('lang') || '').toLowerCase();
+    } catch {
+      return '';
+    }
+  }
+
+  function cuesOverlap(existingCues, newCues) {
+    if (!existingCues?.length || !newCues?.length) return false;
+    const oldMin = existingCues[0].time;
+    const oldMax = existingCues[existingCues.length - 1].time;
+    const newMin = newCues[0].time;
+    const newMax = newCues[newCues.length - 1].time;
+    return Math.min(oldMax, newMax) >= Math.max(oldMin, newMin);
+  }
+
+  function ingestRawSubtitleTrack(url, body) {
+    checkSpaNavigation();
+    if (!body || typeof body !== 'string') return;
+
+    const isTimedText = /\/api\/timedtext\b/i.test(String(url || ''));
+    const trimmed = body.trim();
+    if (!trimmed) return;
+
+    let parsed = [];
+    let source = isTimedText ? 'timedtext' : 'vtt';
+
+    if (trimmed.startsWith('{')) {
+      parsed = parseYouTubeJson3(trimmed);
+    } else if (trimmed.startsWith('<')) {
+      parsed = parseYouTubeXml(trimmed);
+    } else {
+      parsed = parseVttOrSrt(trimmed, source);
+    }
+
+    if (parsed.length === 0) return;
+
+    const lang = extractLangParam(url);
+    if (isTimedText) {
+      // Keep Russian track if an extra non-Russian timedtext request arrives afterward
+      if (
+        fullTrackCues?.source === 'timedtext' &&
+        fullTrackCues.lang.startsWith('ru') &&
+        lang &&
+        !lang.startsWith('ru')
+      ) {
+        return;
+      }
+      fullTrackCues = { cues: parsed, source: 'timedtext', url, lang };
+    } else if (
+      fullTrackCues?.source === 'vtt' &&
+      parsed.length < 20 &&
+      !cuesOverlap(fullTrackCues.cues, parsed)
+    ) {
+      // Merge small non-overlapping HLS .vtt segments into the full track
+      fullTrackCues = {
+        cues: dedupeAndSortCues(fullTrackCues.cues.concat(parsed)),
+        source: 'vtt',
+        url,
+        lang
+      };
+    } else {
+      fullTrackCues = { cues: parsed, source: 'vtt', url, lang };
+    }
+
+    if (refs) {
+      updateMetaAndBufferUI();
+      if (isOpen && !manualOverride) {
+        refreshOpenCardFromBuffer(activeVideo);
+      }
+    }
+  }
+
+  function syncFullTrackFromVideo(video) {
+    if (!video) return false;
+    let tracks;
+    try {
+      tracks = video.textTracks;
+    } catch {
+      return false;
+    }
+    if (!tracks || tracks.length === 0) return false;
+
+    let bestCues = [];
+    for (let i = 0; i < tracks.length; i += 1) {
+      const track = tracks[i];
+      if (!track || track.mode === 'disabled') continue;
+      if (track.kind && track.kind !== 'subtitles' && track.kind !== 'captions') continue;
+
+      const cues = track.cues;
+      if (!cues || cues.length === 0) continue;
+
+      const extracted = [];
+      for (let j = 0; j < cues.length; j += 1) {
+        const c = cues[j];
+        const text = normalizeSubtitleText(c?.text || '');
+        const time = Number(c?.startTime);
+        const endTime = Number(c?.endTime);
+        if (!text || !Number.isFinite(time) || time < 0) continue;
+        extracted.push({
+          text,
+          time,
+          endTime: Number.isFinite(endTime) && endTime >= time ? endTime : time,
+          source: 'track'
+        });
+      }
+
+      if (extracted.length > bestCues.length) {
+        bestCues = extracted;
+      }
+    }
+
+    if (bestCues.length === 0) return false;
+
+    const deduped = dedupeAndSortCues(bestCues);
+    const shouldReplace =
+      !fullTrackCues ||
+      fullTrackCues.source === 'track' ||
+      deduped.length > fullTrackCues.cues.length;
+
+    if (shouldReplace) {
+      fullTrackCues = { cues: deduped, source: 'track', url: '', lang: '' };
+      if (refs) {
+        updateMetaAndBufferUI();
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function getSpoilerLockedBuffer(video = activeVideo) {
+    const cap =
+      video && Number.isFinite(video.currentTime)
+        ? video.currentTime + SPOILER_SLACK_SEC
+        : Infinity;
+
+    if (fullTrackCues && fullTrackCues.cues.length > 0) {
+      const sliced = fullTrackCues.cues
+        .filter((entry) => entry.time <= cap)
+        .slice(-MAX_BUFFER_LINES);
+
+      if (manualEntries.length === 0) {
+        return sliced;
+      }
+
+      const relevantManual = manualEntries.filter((entry) => entry.time <= cap);
+      if (relevantManual.length === 0) {
+        return sliced;
+      }
+
+      return sliced
+        .concat(relevantManual)
+        .sort((a, b) => a.time - b.time)
+        .slice(-MAX_BUFFER_LINES);
+    }
+
+    return subtitleBuffer.filter((entry) => entry.time <= cap);
+  }
+
+  function clearDomBufferIfJumped(newTime) {
+    if (!Number.isFinite(newTime) || !Number.isFinite(lastObservedTime)) return false;
+    if (Math.abs(newTime - lastObservedTime) <= SCRUB_JUMP_THRESHOLD_SEC) return false;
+    if (subtitleBuffer.length > 0) {
+      subtitleBuffer = [];
+      if (refs) {
+        updateMetaAndBufferUI();
+      }
+    }
+    return true;
+  }
+
+  function pruneFutureSubtitles(currentTime) {
+    if (!Number.isFinite(currentTime)) return;
+    const cap = currentTime + SPOILER_SLACK_SEC;
+    const next = subtitleBuffer.filter((entry) => entry.time <= cap);
+    if (next.length !== subtitleBuffer.length) {
+      subtitleBuffer = next;
+      if (refs) {
+        updateMetaAndBufferUI();
+      }
+    }
+  }
+
+  function recordSubtitle(rawText, rawTime, source, video = activeVideo) {
+    const text = normalizeSubtitleText(rawText);
+    if (!text) return false;
+
+    const videoTime = video && Number.isFinite(video.currentTime) ? video.currentTime : null;
+    let entryTime = Number.isFinite(rawTime) && rawTime >= 0 ? rawTime : videoTime ?? 0;
+    if (videoTime !== null && entryTime > videoTime) {
+      entryTime = videoTime;
+    }
+
+    const last = subtitleBuffer[subtitleBuffer.length - 1];
+    if (last) {
+      // Clear stale DOM fallback lines when the video jumped > 20s forward or backward
+      if (
+        source !== 'manual' &&
+        Math.abs(entryTime - last.time) > SCRUB_JUMP_THRESHOLD_SEC
+      ) {
+        subtitleBuffer = [];
+      } else {
+        if (last.text === text) {
+          return false;
+        }
+
+        // Progressive caption merge (prevents YouTube live captions from flooding the 15-line buffer)
+        if (
+          source !== 'manual' &&
+          last.source === source &&
+          Math.abs(entryTime - last.time) <= PROGRESSIVE_MERGE_SEC
+        ) {
+          if (text.startsWith(last.text)) {
+            last.text = text;
+            last.time = Math.min(last.time, entryTime);
+            if (refs) updateMetaAndBufferUI();
+            return true;
+          }
+          if (last.text.startsWith(text)) {
+            return false;
+          }
+        }
+      }
+    }
+
+    subtitleBuffer.push({ text, time: entryTime, source });
+    while (subtitleBuffer.length > MAX_BUFFER_LINES) {
+      subtitleBuffer.shift();
+    }
+
+    if (refs) {
+      updateMetaAndBufferUI();
+    }
+    return true;
+  }
+
+  // Tier 1A: YouTube DOM captions
+  function readYouTubeCaption() {
+    const segments = document.querySelectorAll('.ytp-caption-segment');
+    if (segments.length === 0) return '';
+    const parts = [];
+    for (const seg of segments) {
+      if (isInsideHost(seg) || !isElementVisible(seg)) continue;
+      const text = seg.textContent?.trim();
+      if (text) parts.push(text);
+    }
+    return normalizeSubtitleText(parts.join(' '));
+  }
+
+  // Tier 1B: HTML5 <track> / video.textTracks (ONLY activeCues — never future cues)
+  function readActiveTrackCue(video) {
+    if (!video) return null;
+    let tracks;
+    try {
+      tracks = video.textTracks;
+    } catch {
+      return null;
+    }
+    if (!tracks || tracks.length === 0) return null;
+
+    const currentTime = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+    for (let i = 0; i < tracks.length; i += 1) {
+      const track = tracks[i];
+      if (!track || track.mode === 'disabled') continue;
+      if (track.kind && track.kind !== 'subtitles' && track.kind !== 'captions') continue;
+
+      const cues = track.activeCues;
+      if (!cues || cues.length === 0) continue;
+
+      const texts = [];
+      let earliestStart = currentTime;
+      for (let j = 0; j < cues.length; j += 1) {
+        const cue = cues[j];
+        const cueText = normalizeSubtitleText(cue?.text || '');
+        if (cueText) {
+          texts.push(cueText);
+          if (Number.isFinite(cue.startTime) && cue.startTime < earliestStart) {
+            earliestStart = cue.startTime;
+          }
+        }
+      }
+
+      if (texts.length > 0) {
+        return {
+          text: normalizeSubtitleText(texts.join(' ')),
+          time: Math.max(0, Math.min(earliestStart, currentTime))
+        };
+      }
+    }
+    return null;
+  }
+
+  // Tier 1C: Generic overlay DOM captions
+  function readGenericDomCaption() {
+    for (const selector of GENERIC_CAPTION_SELECTORS) {
+      let nodes;
+      try {
+        nodes = document.querySelectorAll(selector);
+      } catch {
+        continue;
+      }
+      for (const node of nodes) {
+        if (isInsideHost(node) || !isElementVisible(node)) continue;
+        const text = normalizeSubtitleText(node.innerText || node.textContent || '');
+        if (text) return text;
+      }
+    }
+    return '';
+  }
+
+  function captureCurrentSubtitleSnapshot(video = findActiveVideo()) {
+    if (!video) return null;
+    attachVideoListeners(video);
+
+    const currentTime = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+
+    // Tier 1A: YouTube
+    const ytText = readYouTubeCaption();
+    if (ytText) {
+      recordSubtitle(ytText, currentTime, 'youtube', video);
+      return { text: ytText, time: currentTime, source: 'youtube' };
+    }
+
+    // Tier 1B: HTML5 <track> activeCues
+    const trackCue = readActiveTrackCue(video);
+    if (trackCue?.text) {
+      recordSubtitle(trackCue.text, trackCue.time, 'track', video);
+      return { text: trackCue.text, time: trackCue.time, source: 'track' };
+    }
+
+    // Tier 1C: Generic overlay DOM
+    const domText = readGenericDomCaption();
+    if (domText) {
+      recordSubtitle(domText, currentTime, 'dom', video);
+      return { text: domText, time: currentTime, source: 'dom' };
+    }
+
+    return null;
+  }
+
+  function attachTrackListeners(video, track) {
+    if (!track || observedTracks.has(track)) return;
+    if (track.kind && track.kind !== 'subtitles' && track.kind !== 'captions') return;
+    observedTracks.add(track);
+
+    track.addEventListener('cuechange', () => {
+      if (track.mode === 'disabled') return;
+      syncFullTrackFromVideo(video);
+      const cueData = readActiveTrackCue(video);
+      if (cueData?.text) {
+        recordSubtitle(cueData.text, cueData.time, 'track', video);
+      }
+    });
+  }
+
+  function attachVideoListeners(video) {
+    if (!video || observedVideos.has(video)) return;
+    observedVideos.add(video);
+
+    video.addEventListener('seeked', () => {
+      const t = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+      if (!clearDomBufferIfJumped(t)) {
+        pruneFutureSubtitles(t);
+      }
+      lastObservedTime = t;
+      syncFullTrackFromVideo(video);
+      captureCurrentSubtitleSnapshot(video);
+      if (isOpen && !manualOverride) {
+        refreshOpenCardFromBuffer(video);
+      }
+    });
+
+    video.addEventListener('timeupdate', () => {
+      const t = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+      if (!clearDomBufferIfJumped(t) && t + REWIND_THRESHOLD_SEC < lastObservedTime) {
+        pruneFutureSubtitles(t);
+      }
+      lastObservedTime = t;
+    });
+
+    video.addEventListener('loadedmetadata', () => {
+      try {
+        const tracks = video.textTracks;
+        if (!tracks) return;
+        for (let i = 0; i < tracks.length; i += 1) {
+          attachTrackListeners(video, tracks[i]);
+        }
+        syncFullTrackFromVideo(video);
+      } catch {
+        // Ignore restricted textTracks.
+      }
+    });
+
+    try {
+      const tracks = video.textTracks;
+      if (tracks) {
+        for (let i = 0; i < tracks.length; i += 1) {
+          attachTrackListeners(video, tracks[i]);
+        }
+        syncFullTrackFromVideo(video);
+        tracks.addEventListener('addtrack', (event) => {
+          attachTrackListeners(video, event.track);
+          syncFullTrackFromVideo(video);
+        });
+      }
+    } catch {
+      // Ignore restricted textTracks.
+    }
+  }
+
+  function scheduleSubtitleScan() {
+    if (captureTimer !== null) return;
+    captureTimer = setTimeout(() => {
+      captureTimer = null;
+      checkSpaNavigation();
+      const video = findActiveVideo();
+      if (!video) return;
+      attachVideoListeners(video);
+      // Avoid overwriting paused state redundantly while drawer is open and video is paused
+      if (isOpen && video.paused) return;
+      captureCurrentSubtitleSnapshot(video);
+    }, CAPTURE_THROTTLE_MS);
+  }
+
+  function startSubtitleObservers() {
+    if (mutationObserver) return;
+    const root = document.body || document.documentElement;
+    if (!root) return;
+
+    mutationObserver = new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        if (!isInsideHost(mutation.target)) {
+          scheduleSubtitleScan();
+          break;
+        }
+      }
+    });
+
+    mutationObserver.observe(root, {
+      childList: true,
+      subtree: true,
+      characterData: true
+    });
+
+    // Attach to any videos already present
+    const existingVideo = findActiveVideo();
+    if (existingVideo) {
+      attachVideoListeners(existingVideo);
+      captureCurrentSubtitleSnapshot(existingVideo);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Phase 2: Zero-Cost Local Translation
+  // ---------------------------------------------------------------------------
+  async function getOnDeviceTranslator() {
+    if (typeof self.Translator?.create !== 'function') {
+      return null;
+    }
+
+    if (typeof self.Translator.availability === 'function') {
+      const availability = await self.Translator.availability({
+        sourceLanguage: 'ru',
+        targetLanguage: 'en'
+      });
+      if (availability === 'unavailable') {
+        return null;
+      }
+    }
+
+    if (!onDeviceTranslatorPromise) {
+      onDeviceTranslatorPromise = self.Translator.create({
+        sourceLanguage: 'ru',
+        targetLanguage: 'en'
+      }).catch(() => {
+        onDeviceTranslatorPromise = null;
+        return null;
+      });
+    }
+
+    return onDeviceTranslatorPromise;
+  }
+
+  function sendBackgroundTranslate(text) {
+    return new Promise((resolve) => {
+      try {
+        if (!chrome?.runtime?.sendMessage) {
+          resolve(null);
+          return;
+        }
+        chrome.runtime.sendMessage(
+          { type: 'WB_TRANSLATE_LOCAL', text, source: 'ru', target: 'en' },
+          (response) => {
+            if (chrome.runtime?.lastError || !response?.ok || !response.translation) {
+              resolve(null);
+              return;
+            }
+            resolve({ text: response.translation, provider: response.provider || 'fallback' });
+          }
+        );
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+
+  async function translateLocally(text) {
+    const clean = normalizeSubtitleText(text);
+    if (!clean) return null;
+
+    if (translationCache.has(clean)) {
+      return translationCache.get(clean);
+    }
+
+    // Primary: browser built-in on-device Translator API
+    try {
+      const translator = await getOnDeviceTranslator();
+      if (translator && typeof translator.translate === 'function') {
+        const translated = await translator.translate(clean);
+        if (typeof translated === 'string' && translated.trim()) {
+          const result = { text: translated.trim(), provider: 'on-device' };
+          translationCache.set(clean, result);
+          return result;
+        }
+      }
+    } catch {
+      onDeviceTranslatorPromise = null;
+    }
+
+    // Fallback: background.js lightweight no-key translation
+    const fallbackResult = await sendBackgroundTranslate(clean);
+    if (fallbackResult) {
+      translationCache.set(clean, fallbackResult);
+      return fallbackResult;
+    }
+
+    return null;
+  }
+
+  function setTranslationDisplay(text, stateClass = '') {
+    if (!refs?.enLine) return;
+    refs.enLine.className = 'wb-en-line';
+    if (stateClass) refs.enLine.classList.add(stateClass);
+    refs.enLine.textContent = text;
+  }
+
+  function translateDisplayedLine(text) {
+    const reqId = ++translationReqId;
+    const clean = normalizeSubtitleText(text);
+    if (!clean) {
+      setTranslationDisplay('');
+      return;
+    }
+
+    if (translationCache.has(clean)) {
+      setTranslationDisplay(translationCache.get(clean).text);
+      return;
+    }
+
+    setTranslationDisplay(TRANSLATING_MESSAGE, 'wb-translating');
+
+    translateLocally(clean).then((result) => {
+      if (reqId !== translationReqId || !isOpen) return;
+      if (result?.text) {
+        setTranslationDisplay(result.text);
+      } else {
+        setTranslationDisplay(TRANSLATOR_UNAVAILABLE_MESSAGE, 'wb-unavailable');
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Bare <video> Theater Fullscreen fallback (SPEC §5A)
+  // ---------------------------------------------------------------------------
+  function enterTheaterFallback(video) {
+    if (!theaterState) {
+      theaterState = {
+        video,
+        styleAttr: video.getAttribute('style')
+      };
+    }
+
+    const exitPromise = document.exitFullscreen?.() || document.webkitExitFullscreen?.();
+    if (exitPromise && typeof exitPromise.catch === 'function') {
+      exitPromise.catch(() => {});
+    }
+
+    video.style.position = 'fixed';
+    video.style.inset = '0';
+    video.style.width = '100vw';
+    video.style.height = '100vh';
+    video.style.maxWidth = 'none';
+    video.style.maxHeight = 'none';
+    video.style.margin = '0';
+    video.style.zIndex = '2147483646';
+    video.style.background = '#000';
+    video.style.objectFit = 'contain';
+
+    showToast('Switched to Theater Fullscreen so Watch Buddy can overlay this player.');
+  }
+
+  function exitTheaterFallback(tryRestoreFullscreen) {
+    if (!theaterState) return;
+    const { video, styleAttr } = theaterState;
+    theaterState = null;
+
+    if (!video || !video.isConnected) return;
+
+    if (styleAttr === null) {
+      video.removeAttribute('style');
+    } else {
+      video.setAttribute('style', styleAttr);
+    }
+
+    if (tryRestoreFullscreen) {
+      try {
+        const req = video.requestFullscreen?.() || video.webkitRequestFullscreen?.();
+        if (req && typeof req.catch === 'function') {
+          req.catch(() => {});
+        }
+      } catch {
+        // User gesture may have been consumed or denied by browser policy.
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Shadow DOM construction & mounting
+  // ---------------------------------------------------------------------------
+  function stopBubble(event) {
+    event.stopPropagation();
+  }
+
+  function createIconButton({ className, icon, title, onClick }) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = className;
+    btn.innerHTML = icon;
+    btn.title = title;
+    btn.setAttribute('aria-label', title);
+    btn.addEventListener('click', onClick);
+    return btn;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Phase 3: Token-Snapping Selection & Dictionary Card
+  // ---------------------------------------------------------------------------
+  function applyTokenHighlightRange(start, end) {
+    const minIdx = Math.min(start, end);
+    const maxIdx = Math.max(start, end);
+    for (const token of currentTokens) {
+      const selected = minIdx >= 0 && token.idx >= minIdx && token.idx <= maxIdx;
+      token.el.classList.toggle('wb-token-selected', selected);
+    }
+  }
+
+  function hideDictCard() {
+    dictReqId += 1;
+    if (refs?.dictCard) {
+      refs.dictCard.hidden = true;
+      refs.dictCard.replaceChildren();
+    }
+  }
+
+  function setFocusChip(text) {
+    focusedSpan = String(text || '').trim();
+    if (!refs?.focusBar || !refs?.focusChipText) return;
+    if (!focusedSpan) {
+      refs.focusBar.hidden = true;
+      refs.focusChipText.textContent = '';
+      return;
+    }
+    refs.focusChipText.textContent = `Focus: ${truncate(focusedSpan, 44)}`;
+    refs.focusChip.title = focusedSpan;
+    refs.focusBar.hidden = false;
+  }
+
+  function clearTokenSelection() {
+    isDraggingTokens = false;
+    dragStartIdx = -1;
+    dragEndIdx = -1;
+    selectionRange = null;
+    applyTokenHighlightRange(-1, -1);
+    setFocusChip('');
+    hideDictCard();
+  }
+
+  function renderDictLoading(word) {
+    if (!refs?.dictCard) return;
+    refs.dictCard.hidden = false;
+    refs.dictCard.replaceChildren();
+
+    const top = document.createElement('div');
+    top.className = 'wb-dict-top';
+
+    const status = document.createElement('div');
+    status.className = 'wb-dict-status';
+    status.textContent = `Looking up «${word}»…`;
+
+    const closeBtn = createIconButton({
+      className: 'wb-dict-close',
+      icon: ICONS.close,
+      title: 'Close dictionary card',
+      onClick: hideDictCard
+    });
+
+    top.append(status, closeBtn);
+    refs.dictCard.appendChild(top);
+  }
+
+  function renderDictError(message) {
+    if (!refs?.dictCard) return;
+    refs.dictCard.hidden = false;
+    refs.dictCard.replaceChildren();
+
+    const top = document.createElement('div');
+    top.className = 'wb-dict-top';
+
+    const status = document.createElement('div');
+    status.className = 'wb-dict-status';
+    status.textContent = message || 'Dictionary lookup unavailable.';
+
+    const closeBtn = createIconButton({
+      className: 'wb-dict-close',
+      icon: ICONS.close,
+      title: 'Close dictionary card',
+      onClick: hideDictCard
+    });
+
+    top.append(status, closeBtn);
+    refs.dictCard.appendChild(top);
+  }
+
+  function renderDictResult(result) {
+    if (!refs?.dictCard) return;
+    refs.dictCard.hidden = false;
+    refs.dictCard.replaceChildren();
+
+    const top = document.createElement('div');
+    top.className = 'wb-dict-top';
+
+    const entriesWrap = document.createElement('div');
+    entriesWrap.className = 'wb-dict-entries';
+
+    for (const entry of result.entries) {
+      const entryEl = document.createElement('div');
+      entryEl.className = 'wb-dict-entry';
+
+      const head = document.createElement('div');
+      head.className = 'wb-dict-head';
+
+      const lemma = document.createElement('span');
+      lemma.className = 'wb-dict-lemma';
+      lemma.lang = 'ru';
+      lemma.textContent = entry.lemma;
+      head.appendChild(lemma);
+
+      if (entry.pos) {
+        const pos = document.createElement('span');
+        pos.className = 'wb-dict-pos';
+        pos.textContent = entry.pos;
+        head.appendChild(pos);
+      }
+
+      entryEl.appendChild(head);
+
+      // Sub-line (only shown when clicked word is an inflected form)
+      if (entry.formInfo?.formDesc) {
+        const formLine = document.createElement('div');
+        formLine.className = 'wb-dict-form';
+        formLine.appendChild(
+          document.createTextNode(`Form here: ${entry.formInfo.formDesc} (`)
+        );
+        const strongWord = document.createElement('strong');
+        strongWord.lang = 'ru';
+        strongWord.textContent = entry.formInfo.clickedWord || result.word;
+        formLine.appendChild(strongWord);
+        formLine.appendChild(document.createTextNode(')'));
+        entryEl.appendChild(formLine);
+      }
+
+      const list = document.createElement('ol');
+      list.className = 'wb-dict-defs';
+
+      for (const def of entry.definitions) {
+        const li = document.createElement('li');
+        const mainText = document.createElement('span');
+        mainText.textContent = def.text;
+        li.appendChild(mainText);
+
+        if (Array.isArray(def.synonyms) && def.synonyms.length > 0) {
+          const syn = document.createElement('span');
+          syn.className = 'wb-dict-syn';
+          syn.textContent = ` · ${def.synonyms.join(', ')}`;
+          li.appendChild(syn);
+        }
+        list.appendChild(li);
+      }
+
+      entryEl.appendChild(list);
+      entriesWrap.appendChild(entryEl);
+    }
+
+    const closeBtn = createIconButton({
+      className: 'wb-dict-close',
+      icon: ICONS.close,
+      title: 'Close dictionary card',
+      onClick: hideDictCard
+    });
+
+    top.append(entriesWrap, closeBtn);
+    refs.dictCard.appendChild(top);
+
+    const footer = document.createElement('div');
+    footer.className = 'wb-dict-footer';
+    footer.textContent =
+      result.provider === 'wiktionary'
+        ? 'Wiktionary'
+        : 'Quick translation fallback';
+    refs.dictCard.appendChild(footer);
+  }
+
+  function sendDictLookup(word) {
+    return new Promise((resolve) => {
+      try {
+        if (!chrome?.runtime?.sendMessage) {
+          resolve({ ok: false, error: 'Extension messaging unavailable.' });
+          return;
+        }
+        chrome.runtime.sendMessage({ type: 'WB_DICT_LOOKUP', word }, (response) => {
+          if (chrome.runtime?.lastError) {
+            resolve({ ok: false, error: 'Dictionary lookup unavailable.' });
+            return;
+          }
+          resolve(response || { ok: false, error: 'Empty dictionary response.' });
+        });
+      } catch {
+        resolve({ ok: false, error: 'Dictionary lookup unavailable.' });
+      }
+    });
+  }
+
+  function lookupWordDictionary(rawWord) {
+    const word = String(rawWord || '').trim();
+    if (!word) return;
+
+    const reqId = ++dictReqId;
+    const cacheKey = word.toLowerCase();
+
+    if (dictCache.has(cacheKey)) {
+      renderDictResult(dictCache.get(cacheKey));
+      return;
+    }
+
+    renderDictLoading(word);
+
+    sendDictLookup(word).then((result) => {
+      if (reqId !== dictReqId || !isOpen) return;
+      if (result?.ok && Array.isArray(result.entries) && result.entries.length > 0) {
+        dictCache.set(cacheKey, result);
+        renderDictResult(result);
+      } else {
+        renderDictError(result?.error || `No entry found for «${word}».`);
+      }
+    });
+  }
+
+  function handleTokenMouseDown(idx, event) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    isDraggingTokens = true;
+    dragStartIdx = idx;
+    dragEndIdx = idx;
+    applyTokenHighlightRange(idx, idx);
+  }
+
+  function handleTokenMouseEnter(idx) {
+    if (!isDraggingTokens) return;
+    dragEndIdx = idx;
+    applyTokenHighlightRange(dragStartIdx, dragEndIdx);
+  }
+
+  function handleTokenMouseUp() {
+    if (!isDraggingTokens) return;
+    isDraggingTokens = false;
+
+    const start = Math.min(dragStartIdx, dragEndIdx);
+    const end = Math.max(dragStartIdx, dragEndIdx);
+    if (start < 0 || end < 0 || !currentTokens[start] || !currentTokens[end]) {
+      clearTokenSelection();
+      return;
+    }
+
+    selectionRange = { start, end };
+    suppressNextClearClick = true;
+    setTimeout(() => {
+      suppressNextClearClick = false;
+    }, 0);
+
+    applyTokenHighlightRange(start, end);
+
+    if (start === end) {
+      const word = currentTokens[start].text;
+      setFocusChip(word);
+      lookupWordDictionary(word);
+    } else {
+      const phrase = currentRawLine
+        .slice(currentTokens[start].startOffset, currentTokens[end].endOffset)
+        .trim();
+      hideDictCard();
+      setFocusChip(phrase);
+      focusInput();
+    }
+  }
+
+  function renderTokenizedLine(text) {
+    currentRawLine = text;
+    currentTokens = [];
+    refs.ruLine.replaceChildren();
+
+    TOKEN_REGEX.lastIndex = 0;
+    let lastIndex = 0;
+    let idx = 0;
+    let match;
+
+    while ((match = TOKEN_REGEX.exec(text)) !== null) {
+      if (match.index > lastIndex) {
+        refs.ruLine.appendChild(document.createTextNode(text.slice(lastIndex, match.index)));
+      }
+
+      const tokenText = match[0];
+      const tokenIdx = idx;
+      const span = document.createElement('span');
+      span.className = 'wb-token';
+      span.dataset.idx = String(tokenIdx);
+      span.textContent = tokenText;
+      span.addEventListener('mousedown', (e) => handleTokenMouseDown(tokenIdx, e));
+      span.addEventListener('mouseenter', () => handleTokenMouseEnter(tokenIdx));
+
+      refs.ruLine.appendChild(span);
+      currentTokens.push({
+        idx: tokenIdx,
+        text: tokenText,
+        startOffset: match.index,
+        endOffset: match.index + tokenText.length,
+        el: span
+      });
+
+      idx += 1;
+      lastIndex = match.index + tokenText.length;
+    }
+
+    if (lastIndex < text.length) {
+      refs.ruLine.appendChild(document.createTextNode(text.slice(lastIndex)));
+    }
+  }
+
+  function renderCurrentLine(entry) {
+    if (!refs) return;
+    const prevText = displayedLine?.text || '';
+    const nextText = entry?.text || '';
+    displayedLine = entry || null;
+
+    if (!entry || !nextText) {
+      clearTokenSelection();
+      currentRawLine = '';
+      currentTokens = [];
+      refs.ruLine.className = 'wb-ru-line wb-empty';
+      refs.ruLine.replaceChildren();
+      refs.ruLine.textContent = NO_TRACK_MESSAGE;
+      translationReqId += 1;
+      setTranslationDisplay('');
+      updateMetaAndBufferUI();
+      return;
+    }
+
+    if (prevText !== nextText) {
+      clearTokenSelection();
+    }
+
+    refs.ruLine.className = 'wb-ru-line';
+    renderTokenizedLine(nextText);
+    if (selectionRange && prevText === nextText) {
+      applyTokenHighlightRange(selectionRange.start, selectionRange.end);
+    }
+    translateDisplayedLine(nextText);
+    updateMetaAndBufferUI();
+  }
+
+  function refreshOpenCardFromBuffer(video = activeVideo) {
+    const locked = getSpoilerLockedBuffer(video);
+    const latest = locked.length > 0 ? locked[locked.length - 1] : null;
+    if (refs?.divider) {
+      refs.divider.textContent = formatTimestamp(video?.currentTime);
+    }
+    renderCurrentLine(latest);
+  }
+
+  function updateMetaAndBufferUI() {
+    if (!refs) return;
+    const locked = getSpoilerLockedBuffer(activeVideo);
+    const count = locked.length;
+    const srcLabel = displayedLine ? SOURCE_LABELS[displayedLine.source] || 'Track' : 'No track';
+    refs.metaInfo.textContent = `${srcLabel} · ${count}/${MAX_BUFFER_LINES}`;
+    refs.recentBtn.textContent = `Recent (${count}/${MAX_BUFFER_LINES})`;
+    refs.recentBtn.classList.toggle('wb-active', isBufferOpen);
+    refs.manualToggleBtn.classList.toggle('wb-active', isManualOpen);
+
+    if (!isBufferOpen) return;
+    refs.bufferPanel.replaceChildren();
+
+    if (locked.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'wb-buffer-empty';
+      empty.textContent = 'No lines captured yet before the current timestamp.';
+      refs.bufferPanel.appendChild(empty);
+      return;
+    }
+
+    // Show newest first for quick glance inside the drawer
+    for (let i = locked.length - 1; i >= 0; i -= 1) {
+      const entry = locked[i];
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'wb-buffer-item';
+      if (
+        displayedLine &&
+        displayedLine.text === entry.text &&
+        displayedLine.time === entry.time
+      ) {
+        item.classList.add('wb-selected');
+      }
+
+      const timeEl = document.createElement('span');
+      timeEl.className = 'wb-buffer-time';
+      timeEl.textContent = formatTimestamp(entry.time);
+
+      const textEl = document.createElement('span');
+      textEl.className = 'wb-buffer-text';
+      textEl.textContent = entry.text;
+
+      item.append(timeEl, textEl);
+      item.addEventListener('click', () => {
+        manualOverride = true;
+        if (refs?.divider) {
+          refs.divider.textContent = formatTimestamp(entry.time);
+        }
+        renderCurrentLine(entry);
+      });
+
+      refs.bufferPanel.appendChild(item);
+    }
+  }
+
+  function toggleBufferPanel() {
+    isBufferOpen = !isBufferOpen;
+    if (refs?.bufferPanel) {
+      refs.bufferPanel.hidden = !isBufferOpen;
+    }
+    updateMetaAndBufferUI();
+  }
+
+  function setManualBoxOpen(open) {
+    isManualOpen = Boolean(open);
+    if (!refs?.manualBox) return;
+    refs.manualBox.hidden = !isManualOpen;
+    if (isManualOpen) {
+      refs.manualInput.value = displayedLine?.text || '';
+      requestAnimationFrame(() => {
+        refs.manualInput.focus({ preventScroll: true });
+        refs.manualInput.select();
+      });
+    } else {
+      focusInput();
+    }
+    updateMetaAndBufferUI();
+  }
+
+  function applyManualLine() {
+    if (!refs?.manualInput) return;
+    const text = normalizeSubtitleText(refs.manualInput.value);
+    if (!text) return;
+
+    const currentTime =
+      activeVideo && Number.isFinite(activeVideo.currentTime) ? activeVideo.currentTime : 0;
+    const entry = { text, time: currentTime, source: 'manual' };
+    manualEntries.push(entry);
+    while (manualEntries.length > MAX_BUFFER_LINES) {
+      manualEntries.shift();
+    }
+    recordSubtitle(text, currentTime, 'manual', activeVideo);
+    manualOverride = true;
+    isManualOpen = false;
+    refs.manualBox.hidden = true;
+    if (refs.divider) {
+      refs.divider.textContent = formatTimestamp(currentTime);
+    }
+    renderCurrentLine(entry);
+    focusInput();
+  }
+
+  function ensureDrawerBuilt() {
+    if (hostEl && shadow && refs) return;
+
+    hostEl = document.createElement('div');
+    hostEl.id = 'watch-buddy-host';
+    hostEl.style.cssText =
+      'position:fixed;inset:0;z-index:2147483647;pointer-events:none;margin:0;padding:0;border:0;background:transparent;';
+
+    shadow = hostEl.attachShadow({ mode: 'open' });
+
+    const stylesheet = document.createElement('link');
+    stylesheet.rel = 'stylesheet';
+    stylesheet.href = chrome.runtime.getURL('drawer.css');
+
+    const root = document.createElement('div');
+    root.className = 'wb-root';
+    root.dataset.theme = currentTheme;
+
+    // Drawer container
+    const drawer = document.createElement('aside');
+    drawer.className = 'wb-drawer';
+    drawer.setAttribute('role', 'dialog');
+    drawer.setAttribute('aria-label', 'Watch Buddy study drawer');
+
+    // Isolate drawer events from YouTube and third-party video shortcuts
+    const isolatedEvents = [
+      'keydown',
+      'keyup',
+      'keypress',
+      'mousedown',
+      'mouseup',
+      'click',
+      'dblclick',
+      'wheel'
+    ];
+    for (const evtName of isolatedEvents) {
+      drawer.addEventListener(evtName, stopBubble);
+    }
+
+    // Header
+    const header = document.createElement('header');
+    header.className = 'wb-header';
+
+    const badge = document.createElement('div');
+    badge.className = 'wb-bible-badge';
+    badge.title = `Active Show Bible: ${activeBibleName}`;
+    const dot = document.createElement('span');
+    dot.className = 'wb-bible-dot';
+    const badgeText = document.createElement('span');
+    badgeText.textContent = activeBibleName;
+    badge.append(dot, badgeText);
+
+    const actions = document.createElement('div');
+    actions.className = 'wb-header-actions';
+
+    const settingsBtn = createIconButton({
+      className: 'wb-icon-btn',
+      icon: ICONS.settings,
+      title: 'Settings',
+      onClick: () => setSettingsOpen(!isSettingsOpen)
+    });
+
+    const wrapBtn = createIconButton({
+      className: 'wb-icon-btn',
+      icon: ICONS.wrap,
+      title: 'Wrap Episode (Update Show Bible)',
+      onClick: wrapCurrentEpisode
+    });
+
+    const resetBtn = createIconButton({
+      className: 'wb-icon-btn',
+      icon: ICONS.reset,
+      title: 'Reset Chat',
+      onClick: resetChat
+    });
+
+    const closeBtn = createIconButton({
+      className: 'wb-icon-btn',
+      icon: ICONS.close,
+      title: 'Close & Resume (Esc)',
+      onClick: () => closeDrawer()
+    });
+
+    actions.append(settingsBtn, wrapBtn, resetBtn, closeBtn);
+    header.append(badge, actions);
+
+    // Content wrap below the pinned header (anchors the pull-down Settings sheet)
+    const contentWrap = document.createElement('div');
+    contentWrap.className = 'wb-content-wrap';
+
+    // Body (scrollable thread + Current Line Card)
+    const body = document.createElement('div');
+    body.className = 'wb-body';
+    body.addEventListener('click', (e) => {
+      if (suppressNextClearClick) return;
+      const target = e.target;
+      if (
+        target instanceof Element &&
+        target.closest(
+          '.wb-token, .wb-dict-card, .wb-meta-btn, .wb-manual-box, .wb-buffer-panel, .wb-msg'
+        )
+      ) {
+        return;
+      }
+      if (selectionRange || focusedSpan || (refs?.dictCard && !refs.dictCard.hidden)) {
+        clearTokenSelection();
+      }
+    });
+
+    const divider = document.createElement('div');
+    divider.className = 'wb-timestamp-divider';
+    divider.textContent = '00:00';
+
+    const lineCard = document.createElement('section');
+    lineCard.className = 'wb-line-card';
+    lineCard.setAttribute('aria-label', 'Current subtitle line');
+
+    const ruLine = document.createElement('p');
+    ruLine.className = 'wb-ru-line wb-empty';
+    ruLine.lang = 'ru';
+    ruLine.textContent = NO_TRACK_MESSAGE;
+
+    const enLine = document.createElement('p');
+    enLine.className = 'wb-en-line';
+
+    // Phase 3: Google-style Dictionary Card (directly under subtitle/translation)
+    const dictCard = document.createElement('div');
+    dictCard.className = 'wb-dict-card';
+    dictCard.hidden = true;
+    dictCard.setAttribute('role', 'region');
+    dictCard.setAttribute('aria-label', 'Word dictionary lookup');
+
+    const cardMeta = document.createElement('div');
+    cardMeta.className = 'wb-card-meta';
+
+    const metaInfo = document.createElement('span');
+    metaInfo.className = 'wb-meta-info';
+    metaInfo.textContent = `No track · 0/${MAX_BUFFER_LINES}`;
+
+    const metaActions = document.createElement('div');
+    metaActions.className = 'wb-meta-actions';
+
+    const recentBtn = document.createElement('button');
+    recentBtn.type = 'button';
+    recentBtn.className = 'wb-meta-btn';
+    recentBtn.textContent = `Recent (0/${MAX_BUFFER_LINES})`;
+    recentBtn.addEventListener('click', toggleBufferPanel);
+
+    const manualToggleBtn = document.createElement('button');
+    manualToggleBtn.type = 'button';
+    manualToggleBtn.className = 'wb-meta-btn';
+    manualToggleBtn.textContent = 'Paste / Edit';
+    manualToggleBtn.addEventListener('click', () => setManualBoxOpen(!isManualOpen));
+
+    metaActions.append(recentBtn, manualToggleBtn);
+    cardMeta.append(metaInfo, metaActions);
+
+    // Tier 3 Manual input box
+    const manualBox = document.createElement('div');
+    manualBox.className = 'wb-manual-box';
+    manualBox.hidden = true;
+
+    const manualInput = document.createElement('input');
+    manualInput.type = 'text';
+    manualInput.className = 'wb-manual-input';
+    manualInput.placeholder = 'Paste or type Russian subtitle line…';
+    manualInput.setAttribute('aria-label', 'Manual subtitle line');
+    manualInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        applyManualLine();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setManualBoxOpen(false);
+      }
+    });
+
+    const manualActions = document.createElement('div');
+    manualActions.className = 'wb-manual-actions';
+
+    const cancelManualBtn = document.createElement('button');
+    cancelManualBtn.type = 'button';
+    cancelManualBtn.className = 'wb-manual-btn';
+    cancelManualBtn.textContent = 'Cancel';
+    cancelManualBtn.addEventListener('click', () => setManualBoxOpen(false));
+
+    const applyManualBtn = document.createElement('button');
+    applyManualBtn.type = 'button';
+    applyManualBtn.className = 'wb-manual-btn wb-manual-btn-primary';
+    applyManualBtn.textContent = 'Apply';
+    applyManualBtn.addEventListener('click', applyManualLine);
+
+    manualActions.append(cancelManualBtn, applyManualBtn);
+    manualBox.append(manualInput, manualActions);
+
+    // Collapsible rolling buffer panel
+    const bufferPanel = document.createElement('div');
+    bufferPanel.className = 'wb-buffer-panel';
+    bufferPanel.hidden = true;
+    bufferPanel.setAttribute('aria-label', 'Recent captured subtitles');
+
+    lineCard.append(ruLine, enLine, dictCard, cardMeta, manualBox, bufferPanel);
+
+    const messages = document.createElement('div');
+    messages.className = 'wb-messages';
+    messages.setAttribute('aria-live', 'polite');
+
+    body.append(divider, lineCard, messages);
+
+    // Pinned Footer Input Bar
+    const footer = document.createElement('footer');
+    footer.className = 'wb-footer';
+
+    // Phase 3: Removable [Focus: ...] chip
+    const focusBar = document.createElement('div');
+    focusBar.className = 'wb-focus-bar';
+    focusBar.hidden = true;
+
+    const focusChip = document.createElement('div');
+    focusChip.className = 'wb-focus-chip';
+
+    const focusChipText = document.createElement('span');
+    focusChipText.className = 'wb-focus-chip-text';
+
+    const focusChipClear = createIconButton({
+      className: 'wb-focus-chip-clear',
+      icon: ICONS.close,
+      title: 'Clear focused selection',
+      onClick: () => {
+        clearTokenSelection();
+        focusInput();
+      }
+    });
+
+    focusChip.append(focusChipText, focusChipClear);
+    focusBar.appendChild(focusChip);
+
+    const inputRow = document.createElement('div');
+    inputRow.className = 'wb-input-row';
+
+    const input = document.createElement('textarea');
+    input.className = 'wb-input';
+    input.rows = 1;
+    input.placeholder = 'Ask about this line…';
+    input.setAttribute('aria-label', 'Ask Watch Buddy about this line');
+    input.addEventListener('input', autoResizeInput);
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        submitMessage();
+      }
+    });
+
+    const sendBtn = createIconButton({
+      className: 'wb-send-btn',
+      icon: ICONS.send,
+      title: 'Send message',
+      onClick: submitMessage
+    });
+
+    inputRow.append(input, sendBtn);
+
+    const hint = document.createElement('div');
+    hint.className = 'wb-hint';
+    hint.innerHTML =
+      '<span><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>A</kbd> toggle</span><span><kbd>Esc</kbd> close &amp; resume</span>';
+
+    footer.append(focusBar, inputRow, hint);
+
+    // Pull-down Settings overlay sheet (slides down beneath the pinned header)
+    const settingsBackdrop = document.createElement('div');
+    settingsBackdrop.className = 'wb-settings-backdrop';
+    settingsBackdrop.addEventListener('click', () => setSettingsOpen(false));
+
+    const settingsSheet = document.createElement('div');
+    settingsSheet.className = 'wb-settings-sheet';
+    settingsSheet.setAttribute('role', 'region');
+    settingsSheet.setAttribute('aria-label', 'Watch Buddy settings');
+
+    // Theme section
+    const themeSection = document.createElement('div');
+    themeSection.className = 'wb-settings-section';
+    const themeLabel = document.createElement('div');
+    themeLabel.className = 'wb-settings-label';
+    themeLabel.textContent = 'Theme';
+    const themeGrid = document.createElement('div');
+    themeGrid.className = 'wb-settings-theme-grid';
+
+    const themeSlateBtn = document.createElement('button');
+    themeSlateBtn.type = 'button';
+    themeSlateBtn.className = 'wb-settings-theme-btn';
+    themeSlateBtn.innerHTML = `${ICONS.moon}<span>Cinema Slate</span>`;
+    themeSlateBtn.addEventListener('click', () => applyTheme('slate', true));
+
+    const themePaperBtn = document.createElement('button');
+    themePaperBtn.type = 'button';
+    themePaperBtn.className = 'wb-settings-theme-btn';
+    themePaperBtn.innerHTML = `${ICONS.sun}<span>Warm Paper</span>`;
+    themePaperBtn.addEventListener('click', () => applyTheme('paper', true));
+
+    themeGrid.append(themeSlateBtn, themePaperBtn);
+    themeSection.append(themeLabel, themeGrid);
+
+    // Gemini API Key section
+    const apiSection = document.createElement('div');
+    apiSection.className = 'wb-settings-section';
+    const apiLabel = document.createElement('div');
+    apiLabel.className = 'wb-settings-label';
+    apiLabel.textContent = 'Gemini API Key';
+    const apiRow = document.createElement('div');
+    apiRow.className = 'wb-settings-row';
+    const apiKeyInput = document.createElement('input');
+    apiKeyInput.type = 'password';
+    apiKeyInput.className = 'wb-settings-input';
+    apiKeyInput.placeholder = 'AIza…';
+    apiKeyInput.autocomplete = 'off';
+    apiKeyInput.spellcheck = false;
+    apiKeyInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        saveSettingsApiKey();
+      }
+    });
+    const apiKeySaveBtn = document.createElement('button');
+    apiKeySaveBtn.type = 'button';
+    apiKeySaveBtn.className = 'wb-settings-btn wb-settings-btn-primary';
+    apiKeySaveBtn.textContent = 'Save';
+    apiKeySaveBtn.addEventListener('click', saveSettingsApiKey);
+    apiRow.append(apiKeyInput, apiKeySaveBtn);
+    const apiKeyStatus = document.createElement('div');
+    apiKeyStatus.className = 'wb-settings-status';
+    apiKeyStatus.textContent = 'Not configured yet.';
+    apiSection.append(apiLabel, apiRow, apiKeyStatus);
+
+    // Model section
+    const modelSection = document.createElement('div');
+    modelSection.className = 'wb-settings-section';
+    const modelLabel = document.createElement('div');
+    modelLabel.className = 'wb-settings-label';
+    modelLabel.textContent = 'Model';
+    const modelSelect = document.createElement('select');
+    modelSelect.className = 'wb-settings-select';
+    modelSelect.setAttribute('aria-label', 'Gemini model');
+    const optLite = new Option('gemini-3.5-flash-lite (default)', 'gemini-3.5-flash-lite');
+    const optFlash = new Option('gemini-3.8-flash', 'gemini-3.8-flash');
+    const optCustom = new Option('Custom model…', Store?.CUSTOM_MODEL_SENTINEL || '__custom__');
+    modelSelect.append(optLite, optFlash, optCustom);
+    modelSelect.addEventListener('change', async () => {
+      settingsState.modelPreset = modelSelect.value;
+      renderSettingsModelUI();
+      await Store?.saveSettings({ modelPreset: settingsState.modelPreset });
+      if (settingsState.modelPreset === (Store?.CUSTOM_MODEL_SENTINEL || '__custom__')) {
+        customModelInput.focus({ preventScroll: true });
+      }
+    });
+
+    const customModelRow = document.createElement('div');
+    customModelRow.className = 'wb-settings-row';
+    customModelRow.hidden = true;
+    const customModelInput = document.createElement('input');
+    customModelInput.type = 'text';
+    customModelInput.className = 'wb-settings-input';
+    customModelInput.placeholder = 'e.g. gemini-2.5-flash';
+    customModelInput.autocomplete = 'off';
+    customModelInput.spellcheck = false;
+    customModelInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        saveSettingsCustomModel();
+      }
+    });
+    const customModelSaveBtn = document.createElement('button');
+    customModelSaveBtn.type = 'button';
+    customModelSaveBtn.className = 'wb-settings-btn';
+    customModelSaveBtn.textContent = 'Apply';
+    customModelSaveBtn.addEventListener('click', saveSettingsCustomModel);
+    customModelRow.append(customModelInput, customModelSaveBtn);
+    modelSection.append(modelLabel, modelSelect, customModelRow);
+
+    // Show Bible section
+    const bibleSection = document.createElement('div');
+    bibleSection.className = 'wb-settings-section';
+    const bibleLabel = document.createElement('div');
+    bibleLabel.className = 'wb-settings-label';
+    bibleLabel.textContent = 'Show Bible';
+    const bibleSelect = document.createElement('select');
+    bibleSelect.className = 'wb-settings-select';
+    bibleSelect.setAttribute('aria-label', 'Active Show Bible');
+    bibleSelect.addEventListener('change', async () => {
+      const nextId = bibleSelect.value;
+      settingsState.activeBibleId = nextId;
+      closeSettingsBibleEditor();
+      await Store?.saveSettings({ activeBibleId: nextId });
+      renderSettingsBibleUI();
+      refreshActiveBibleBadge();
+    });
+
+    const bibleBtnRow = document.createElement('div');
+    bibleBtnRow.className = 'wb-settings-row';
+    const bibleNewBtn = document.createElement('button');
+    bibleNewBtn.type = 'button';
+    bibleNewBtn.className = 'wb-settings-btn';
+    bibleNewBtn.textContent = '+ New';
+    bibleNewBtn.addEventListener('click', () => openSettingsBibleEditor(null));
+    const bibleEditBtn = document.createElement('button');
+    bibleEditBtn.type = 'button';
+    bibleEditBtn.className = 'wb-settings-btn';
+    bibleEditBtn.textContent = 'Edit';
+    bibleEditBtn.disabled = true;
+    bibleEditBtn.addEventListener('click', () => {
+      const active = settingsState.showBibles.find((b) => b.id === settingsState.activeBibleId);
+      if (active) openSettingsBibleEditor(active);
+    });
+    const bibleDeleteBtn = document.createElement('button');
+    bibleDeleteBtn.type = 'button';
+    bibleDeleteBtn.className = 'wb-settings-btn wb-settings-btn-danger';
+    bibleDeleteBtn.textContent = 'Delete';
+    bibleDeleteBtn.disabled = true;
+    bibleDeleteBtn.addEventListener('click', async () => {
+      const active = settingsState.showBibles.find((b) => b.id === settingsState.activeBibleId);
+      if (!active) return;
+      await Store?.deleteShowBible(active.id);
+      closeSettingsBibleEditor();
+      await refreshSettingsSheet();
+      refreshActiveBibleBadge();
+      setSettingsStatus(bibleStatus, `Deleted "${active.name}".`);
+    });
+    bibleBtnRow.append(bibleNewBtn, bibleEditBtn, bibleDeleteBtn);
+
+    const bibleEditor = document.createElement('div');
+    bibleEditor.className = 'wb-settings-editor';
+    bibleEditor.hidden = true;
+    const bibleNameInput = document.createElement('input');
+    bibleNameInput.type = 'text';
+    bibleNameInput.className = 'wb-settings-input';
+    bibleNameInput.placeholder = 'Show title (e.g. Youjo Senki)';
+    const bibleContentInput = document.createElement('textarea');
+    bibleContentInput.className = 'wb-settings-textarea';
+    bibleContentInput.placeholder = 'Markdown notes: premise, factions, plot state, friction log…';
+    const bibleEditorActions = document.createElement('div');
+    bibleEditorActions.className = 'wb-settings-editor-actions';
+    const bibleCancelBtn = document.createElement('button');
+    bibleCancelBtn.type = 'button';
+    bibleCancelBtn.className = 'wb-settings-btn';
+    bibleCancelBtn.textContent = 'Cancel';
+    bibleCancelBtn.addEventListener('click', closeSettingsBibleEditor);
+    const bibleSaveBtn = document.createElement('button');
+    bibleSaveBtn.type = 'button';
+    bibleSaveBtn.className = 'wb-settings-btn wb-settings-btn-primary';
+    bibleSaveBtn.textContent = 'Save Show Bible';
+    bibleSaveBtn.addEventListener('click', saveSettingsBible);
+    bibleEditorActions.append(bibleCancelBtn, bibleSaveBtn);
+    bibleEditor.append(bibleNameInput, bibleContentInput, bibleEditorActions);
+
+    const bibleStatus = document.createElement('div');
+    bibleStatus.className = 'wb-settings-status';
+    bibleStatus.textContent = 'Using General Russian mode.';
+
+    bibleSection.append(bibleLabel, bibleSelect, bibleBtnRow, bibleEditor, bibleStatus);
+    settingsSheet.append(themeSection, apiSection, modelSection, bibleSection);
+
+    contentWrap.append(body, footer, settingsBackdrop, settingsSheet);
+
+    // Toast notification
+    const toast = document.createElement('div');
+    toast.className = 'wb-toast';
+    toast.setAttribute('role', 'status');
+    toast.setAttribute('aria-live', 'polite');
+
+    drawer.append(header, contentWrap);
+    root.append(drawer, toast);
+    shadow.append(stylesheet, root);
+
+    refs = {
+      root,
+      drawer,
+      badge,
+      badgeText,
+      settingsBtn,
+      settingsBackdrop,
+      settingsSheet,
+      themeSlateBtn,
+      themePaperBtn,
+      apiKeyInput,
+      apiKeyStatus,
+      modelSelect,
+      customModelRow,
+      customModelInput,
+      bibleSelect,
+      bibleEditBtn,
+      bibleDeleteBtn,
+      bibleEditor,
+      bibleNameInput,
+      bibleContentInput,
+      bibleStatus,
+      wrapBtn,
+      body,
+      divider,
+      ruLine,
+      enLine,
+      dictCard,
+      focusBar,
+      focusChip,
+      focusChipText,
+      metaInfo,
+      recentBtn,
+      manualToggleBtn,
+      manualBox,
+      manualInput,
+      bufferPanel,
+      messages,
+      input,
+      sendBtn,
+      toast
+    };
+
+    applyTheme(currentTheme, false);
+    applyBadgeName(activeBibleName);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Pull-down Settings sheet helpers
+  // ---------------------------------------------------------------------------
+  function setSettingsStatus(el, text, kind = '') {
+    if (!el) return;
+    el.textContent = text;
+    el.className = 'wb-settings-status';
+    if (kind === 'ok') el.classList.add('wb-status-ok');
+    if (kind === 'error') el.classList.add('wb-status-error');
+  }
+
+  function renderSettingsModelUI() {
+    if (!refs?.modelSelect) return;
+    const sentinel = Store?.CUSTOM_MODEL_SENTINEL || '__custom__';
+    const isCustom = settingsState.modelPreset === sentinel;
+    refs.modelSelect.value = isCustom ? sentinel : settingsState.modelPreset;
+    refs.customModelRow.hidden = !isCustom;
+    if (shadow?.activeElement !== refs.customModelInput) {
+      refs.customModelInput.value = settingsState.customModel || '';
+    }
+  }
+
+  function renderSettingsBibleUI() {
+    if (!refs?.bibleSelect) return;
+    refs.bibleSelect.replaceChildren();
+    refs.bibleSelect.appendChild(new Option('General Russian', ''));
+    for (const bible of settingsState.showBibles) {
+      refs.bibleSelect.appendChild(new Option(bible.name, bible.id));
+    }
+    refs.bibleSelect.value = settingsState.activeBibleId || '';
+    const hasActive = Boolean(settingsState.activeBibleId);
+    refs.bibleEditBtn.disabled = !hasActive;
+    refs.bibleDeleteBtn.disabled = !hasActive;
+    const active = settingsState.showBibles.find((b) => b.id === settingsState.activeBibleId);
+    setSettingsStatus(
+      refs.bibleStatus,
+      active ? `Active: ${active.name}` : 'Using General Russian mode.'
+    );
+  }
+
+  function closeSettingsBibleEditor() {
+    editingBibleId = null;
+    if (refs?.bibleEditor) {
+      refs.bibleEditor.hidden = true;
+    }
+  }
+
+  function openSettingsBibleEditor(bible) {
+    if (!refs?.bibleEditor) return;
+    if (bible) {
+      editingBibleId = bible.id;
+      refs.bibleNameInput.value = bible.name;
+      refs.bibleContentInput.value = bible.content;
+    } else {
+      editingBibleId = '';
+      refs.bibleNameInput.value = '';
+      refs.bibleContentInput.value = STARTER_BIBLE_TEMPLATE;
+    }
+    refs.bibleEditor.hidden = false;
+    refs.bibleNameInput.focus({ preventScroll: true });
+  }
+
+  async function refreshSettingsSheet() {
+    if (!Store || !refs) return;
+    settingsState = await Store.getSettings();
+    applyTheme(settingsState.theme, false);
+    if (shadow?.activeElement !== refs.apiKeyInput) {
+      refs.apiKeyInput.value = settingsState.apiKey;
+    }
+    setSettingsStatus(
+      refs.apiKeyStatus,
+      settingsState.apiKey ? 'Gemini API key saved.' : 'Not configured yet.',
+      settingsState.apiKey ? 'ok' : ''
+    );
+    renderSettingsModelUI();
+    renderSettingsBibleUI();
+    applyBadgeName(
+      resolveActiveBibleFromStorage(settingsState.showBibles, settingsState.activeBibleId)
+    );
+  }
+
+  function setSettingsOpen(open) {
+    isSettingsOpen = Boolean(open);
+    if (!refs?.settingsSheet) return;
+    refs.settingsBtn.classList.toggle('wb-active', isSettingsOpen);
+    refs.settingsBtn.setAttribute('aria-expanded', String(isSettingsOpen));
+    refs.settingsBackdrop.classList.toggle('wb-settings-open', isSettingsOpen);
+    refs.settingsSheet.classList.toggle('wb-settings-open', isSettingsOpen);
+    if (isSettingsOpen) {
+      refreshSettingsSheet();
+    } else {
+      closeSettingsBibleEditor();
+      if (isOpen) focusInput();
+    }
+  }
+
+  async function saveSettingsApiKey() {
+    if (!Store || !refs?.apiKeyInput) return;
+    const apiKey = refs.apiKeyInput.value.trim();
+    try {
+      await Store.saveSettings({ apiKey });
+      settingsState.apiKey = apiKey;
+      setSettingsStatus(
+        refs.apiKeyStatus,
+        apiKey ? 'Saved! Ready to use Gemini.' : 'API key cleared.',
+        apiKey ? 'ok' : ''
+      );
+    } catch {
+      setSettingsStatus(refs.apiKeyStatus, 'Failed to save API key.', 'error');
+    }
+  }
+
+  async function saveSettingsCustomModel() {
+    if (!Store || !refs?.customModelInput) return;
+    const customModel = refs.customModelInput.value.trim();
+    settingsState.customModel = customModel;
+    await Store.saveSettings({
+      modelPreset: Store.CUSTOM_MODEL_SENTINEL,
+      customModel
+    });
+    setSettingsStatus(
+      refs.apiKeyStatus,
+      customModel ? `Using custom model: ${customModel}` : 'Using default model.',
+      customModel ? 'ok' : ''
+    );
+  }
+
+  async function saveSettingsBible() {
+    if (!Store || !refs?.bibleNameInput) return;
+    const name = refs.bibleNameInput.value.trim();
+    const content = refs.bibleContentInput.value;
+    if (!name) {
+      setSettingsStatus(refs.bibleStatus, 'Please enter a Show Bible title.', 'error');
+      refs.bibleNameInput.focus({ preventScroll: true });
+      return;
+    }
+    try {
+      const saved = await Store.upsertShowBible({
+        id: editingBibleId || '',
+        name,
+        content
+      });
+      closeSettingsBibleEditor();
+      await refreshSettingsSheet();
+      if (saved) {
+        setSettingsStatus(refs.bibleStatus, `Saved "${saved.name}".`, 'ok');
+      }
+    } catch {
+      setSettingsStatus(refs.bibleStatus, 'Failed to save Show Bible.', 'error');
+    }
+  }
+
+  function mountHost() {
+    ensureDrawerBuilt();
+
+    const fsEl = getFullscreenElement();
+    if (fsEl && fsEl.tagName === 'VIDEO') {
+      enterTheaterFallback(fsEl);
+    }
+
+    const updatedFsEl = getFullscreenElement();
+    const target =
+      updatedFsEl && updatedFsEl.tagName !== 'VIDEO'
+        ? updatedFsEl
+        : document.body || document.documentElement;
+
+    if (!target || hostEl.parentNode === target) return;
+
+    const prevScrollTop = refs.body.scrollTop;
+    const wasFocused = shadow.activeElement === refs.input;
+
+    target.appendChild(hostEl);
+
+    refs.body.scrollTop = prevScrollTop;
+    if (wasFocused && isOpen) {
+      focusInput();
+    }
+  }
+
+  function handleFullscreenChange() {
+    if (!hostEl) return;
+    if (isOpen) {
+      mountHost();
+      focusInput();
+    } else if (getFullscreenElement() && getFullscreenElement().tagName !== 'VIDEO') {
+      mountHost();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Toast & Chat helpers (Phase 4: Gemini API + Safe Markdown + Wrap Episode)
+  // ---------------------------------------------------------------------------
+  function showToast(message) {
+    ensureDrawerBuilt();
+    refs.toast.textContent = message;
+    refs.toast.classList.add('wb-toast-visible');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      refs?.toast?.classList.remove('wb-toast-visible');
+      toastTimer = null;
+    }, 3200);
+  }
+
+  function autoResizeInput() {
+    if (!refs?.input) return;
+    refs.input.style.height = 'auto';
+    refs.input.style.height = `${Math.min(refs.input.scrollHeight, 110)}px`;
+  }
+
+  function focusInput() {
+    if (!refs?.input || !isOpen || isSettingsOpen) return;
+    requestAnimationFrame(() => {
+      if (!isOpen || isManualOpen || isSettingsOpen) return;
+      refs.input.focus({ preventScroll: true });
+    });
+    setTimeout(() => {
+      if (!isOpen || isManualOpen || isSettingsOpen) return;
+      refs.input.focus({ preventScroll: true });
+    }, 60);
+  }
+
+  function scrollToBottom() {
+    if (!refs?.body) return;
+    refs.body.scrollTop = refs.body.scrollHeight;
+  }
+
+  function appendInlineMarkdown(parent, rawText) {
+    const text = String(rawText || '');
+    const tokenRe = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*|_[^_\n]+_)/g;
+    let lastIdx = 0;
+    let match;
+
+    while ((match = tokenRe.exec(text)) !== null) {
+      if (match.index > lastIdx) {
+        parent.appendChild(document.createTextNode(text.slice(lastIdx, match.index)));
+      }
+      const chunk = match[0];
+      if (chunk.startsWith('**') && chunk.endsWith('**')) {
+        const strong = document.createElement('strong');
+        strong.textContent = chunk.slice(2, -2);
+        parent.appendChild(strong);
+      } else if (chunk.startsWith('`') && chunk.endsWith('`')) {
+        const code = document.createElement('code');
+        code.textContent = chunk.slice(1, -1);
+        parent.appendChild(code);
+      } else if (
+        (chunk.startsWith('*') && chunk.endsWith('*')) ||
+        (chunk.startsWith('_') && chunk.endsWith('_'))
+      ) {
+        const em = document.createElement('em');
+        em.textContent = chunk.slice(1, -1);
+        parent.appendChild(em);
+      }
+      lastIdx = match.index + chunk.length;
+    }
+
+    if (lastIdx < text.length) {
+      parent.appendChild(document.createTextNode(text.slice(lastIdx)));
+    }
+  }
+
+  function renderMarkdownContainer(text) {
+    const container = document.createElement('div');
+    container.className = 'wb-msg-rich';
+
+    const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
+    let currentList = null;
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) {
+        currentList = null;
+        continue;
+      }
+
+      const bulletMatch = line.match(/^(?:[-*•])\s+(.*)$/);
+      if (bulletMatch) {
+        if (!currentList) {
+          currentList = document.createElement('ul');
+          container.appendChild(currentList);
+        }
+        const li = document.createElement('li');
+        appendInlineMarkdown(li, bulletMatch[1]);
+        currentList.appendChild(li);
+      } else {
+        currentList = null;
+        const p = document.createElement('p');
+        appendInlineMarkdown(p, line);
+        container.appendChild(p);
+      }
+    }
+
+    if (!container.hasChildNodes()) {
+      const p = document.createElement('p');
+      p.textContent = String(text || '');
+      container.appendChild(p);
+    }
+
+    return container;
+  }
+
+  function appendMessage(role, text, options = {}) {
+    ensureDrawerBuilt();
+    const item = document.createElement('div');
+    if (role === 'user') {
+      item.className = 'wb-msg wb-msg-user';
+    } else if (role === 'error') {
+      item.className = 'wb-msg wb-msg-assistant wb-msg-error';
+    } else {
+      item.className = 'wb-msg wb-msg-assistant';
+    }
+
+    const roleLabel = document.createElement('div');
+    roleLabel.className = 'wb-msg-role';
+    roleLabel.textContent =
+      role === 'user' ? 'You' : role === 'error' ? 'Watch Buddy · Error' : 'Watch Buddy';
+    item.appendChild(roleLabel);
+
+    if (role === 'user' && options.focusSpan) {
+      const focusTag = document.createElement('span');
+      focusTag.className = 'wb-msg-focus-tag';
+      focusTag.textContent = `Focus: ${truncate(options.focusSpan, 38)}`;
+      item.appendChild(focusTag);
+    }
+
+    if (role === 'assistant') {
+      item.appendChild(renderMarkdownContainer(text));
+    } else {
+      const bodyText = document.createElement('p');
+      bodyText.className = 'wb-msg-text';
+      bodyText.textContent = text;
+      item.appendChild(bodyText);
+    }
+
+    refs.messages.appendChild(item);
+    scrollToBottom();
+    return item;
+  }
+
+  function appendLoadingBubble() {
+    ensureDrawerBuilt();
+    const item = document.createElement('div');
+    item.className = 'wb-msg wb-msg-assistant wb-msg-loading';
+
+    const roleLabel = document.createElement('div');
+    roleLabel.className = 'wb-msg-role';
+    roleLabel.textContent = 'Watch Buddy';
+
+    const row = document.createElement('div');
+    row.className = 'wb-loading-row';
+
+    const dots = document.createElement('span');
+    dots.className = 'wb-loading-dots';
+    dots.setAttribute('aria-hidden', 'true');
+    dots.append(
+      document.createElement('span'),
+      document.createElement('span'),
+      document.createElement('span')
+    );
+
+    const label = document.createElement('span');
+    label.textContent = 'Thinking…';
+
+    row.append(dots, label);
+    item.append(roleLabel, row);
+    refs.messages.appendChild(item);
+    scrollToBottom();
+    return item;
+  }
+
+  function getSerializedRecentSubtitles() {
+    return getSpoilerLockedBuffer(activeVideo).map((entry) => ({
+      timeLabel: formatTimestamp(entry.time),
+      text: entry.text
+    }));
+  }
+
+  function hydrateEpisodeSessionIfNeeded() {
+    const currentUrl = location.href;
+    if (sessionLoadedForUrl === currentUrl) return;
+    sessionLoadedForUrl = currentUrl;
+
+    try {
+      if (!chrome?.runtime?.sendMessage) return;
+      chrome.runtime.sendMessage(
+        { type: 'GEMINI_GET_SESSION', tabUrl: currentUrl },
+        (response) => {
+          if (chrome.runtime?.lastError || !response?.ok) return;
+          if (location.href !== currentUrl || !refs?.messages) return;
+          const turns = Array.isArray(response.turns) ? response.turns : [];
+          if (turns.length === 0 || refs.messages.childElementCount > 0) return;
+          for (const turn of turns) {
+            if (turn.role === 'user') {
+              appendMessage('user', turn.displayQuestion || turn.text, {
+                focusSpan: turn.focusedSpan || ''
+              });
+            } else if (turn.role === 'model') {
+              appendMessage('assistant', turn.text);
+            }
+          }
+          scrollToBottom();
+        }
+      );
+    } catch {
+      // Ignore if messaging unavailable.
+    }
+  }
+
+  function submitMessage() {
+    if (!refs?.input || isGeminiLoading) return;
+    let text = refs.input.value.trim();
+
+    if (!text) {
+      if (focusedSpan) {
+        text = DEFAULT_FOCUSED_PROMPT;
+      } else {
+        return;
+      }
+    }
+
+    const sentFocus = focusedSpan;
+    const sentFullLine = displayedLine?.text || '';
+    const sentTimestamp = refs?.divider?.textContent || formatTimestamp(activeVideo?.currentTime);
+    const recentSubtitles = getSerializedRecentSubtitles();
+
+    refs.input.value = '';
+    autoResizeInput();
+    appendMessage('user', text, { focusSpan: sentFocus });
+
+    isGeminiLoading = true;
+    refs.sendBtn.disabled = true;
+    const loadingEl = appendLoadingBubble();
+
+    try {
+      chrome.runtime.sendMessage(
+        {
+          type: 'GEMINI_ASK',
+          tabUrl: location.href,
+          timestamp: sentTimestamp,
+          fullLine: sentFullLine,
+          focusedSpan: sentFocus,
+          recentSubtitles,
+          question: text
+        },
+        (response) => {
+          isGeminiLoading = false;
+          if (refs?.sendBtn) refs.sendBtn.disabled = false;
+          loadingEl.remove();
+
+          if (chrome.runtime?.lastError) {
+            appendMessage('error', 'Could not reach background worker. Try reloading Watch Buddy.');
+            return;
+          }
+          if (!response?.ok || !response.reply) {
+            appendMessage('error', response?.error || 'Gemini request failed.');
+            return;
+          }
+          appendMessage('assistant', response.reply);
+        }
+      );
+    } catch {
+      isGeminiLoading = false;
+      if (refs?.sendBtn) refs.sendBtn.disabled = false;
+      loadingEl.remove();
+      appendMessage('error', 'Extension messaging unavailable.');
+    }
+  }
+
+  function wrapCurrentEpisode() {
+    if (isWrappingEpisode) return;
+    isWrappingEpisode = true;
+    if (refs?.wrapBtn) refs.wrapBtn.disabled = true;
+    showToast('Updating Show Bible…');
+
+    try {
+      chrome.runtime.sendMessage(
+        {
+          type: 'GEMINI_WRAP_EPISODE',
+          tabUrl: location.href,
+          recentSubtitles: getSerializedRecentSubtitles()
+        },
+        (response) => {
+          isWrappingEpisode = false;
+          if (refs?.wrapBtn) refs.wrapBtn.disabled = false;
+
+          if (chrome.runtime?.lastError) {
+            showToast('Failed to reach background worker.');
+            return;
+          }
+          if (!response?.ok) {
+            showToast(response?.error || 'Could not wrap episode.');
+            return;
+          }
+          showToast(`Show Bible updated: ${response.bibleName}`);
+        }
+      );
+    } catch {
+      isWrappingEpisode = false;
+      if (refs?.wrapBtn) refs.wrapBtn.disabled = false;
+      showToast('Extension messaging unavailable.');
+    }
+  }
+
+  function resetChat() {
+    if (refs?.messages) {
+      refs.messages.replaceChildren();
+    }
+    if (refs?.body) {
+      refs.body.scrollTop = 0;
+    }
+    try {
+      chrome.runtime?.sendMessage?.({ type: 'GEMINI_RESET_SESSION', tabUrl: location.href });
+    } catch {
+      // Ignore if messaging unavailable.
+    }
+    showToast('Episode chat cleared.');
+    focusInput();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Drawer Open / Close / Toggle
+  // ---------------------------------------------------------------------------
+  function openDrawer() {
+    checkSpaNavigation();
+    activeVideo = findActiveVideo();
+    if (activeVideo) {
+      attachVideoListeners(activeVideo);
+    }
+
+    if (activeVideo && !activeVideo.paused && !activeVideo.ended) {
+      activeVideo.pause();
+      pausedByExtension = true;
+    } else {
+      pausedByExtension = false;
+    }
+
+    ensureDrawerBuilt();
+    refreshActiveBibleBadge();
+    isOpen = true;
+    manualOverride = false;
+    isManualOpen = false;
+    refs.manualBox.hidden = true;
+
+    // Take an immediate snapshot so the paused line is always current
+    if (activeVideo) {
+      syncFullTrackFromVideo(activeVideo);
+      captureCurrentSubtitleSnapshot(activeVideo);
+    }
+    refreshOpenCardFromBuffer(activeVideo);
+    hydrateEpisodeSessionIfNeeded();
+
+    mountHost();
+    requestAnimationFrame(() => {
+      if (!isOpen || !refs?.root) return;
+      refs.root.classList.add('wb-open');
+      scrollToBottom();
+      focusInput();
+    });
+  }
+
+  function closeDrawer() {
+    if (!isOpen) return;
+    isOpen = false;
+    isManualOpen = false;
+    setSettingsOpen(false);
+    translationReqId += 1;
+    clearTokenSelection();
+    refs?.manualBox && (refs.manualBox.hidden = true);
+    refs?.root?.classList.remove('wb-open');
+    refs?.input?.blur();
+
+    if (theaterState) {
+      exitTheaterFallback(true);
+    }
+
+    if (pausedByExtension && activeVideo && activeVideo.isConnected) {
+      const playPromise = activeVideo.play?.();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => {});
+      }
+      pausedByExtension = false;
+    }
+  }
+
+  function toggleDrawer() {
+    if (isOpen) {
+      closeDrawer();
+    } else {
+      openDrawer();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Hotkeys & cross-frame relay
+  // ---------------------------------------------------------------------------
+  function forwardToggleToIframes() {
+    const frames = document.querySelectorAll('iframe');
+    for (const frame of frames) {
+      try {
+        frame.contentWindow?.postMessage(
+          { source: 'watch-buddy', type: 'TOGGLE_DRAWER' },
+          '*'
+        );
+      } catch {
+        // Ignore inaccessible frames.
+      }
+    }
+  }
+
+  function handleKeyDown(e) {
+    // Ctrl + Shift + A: toggle drawer and pause/resume video
+    if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.code === 'KeyA' && !e.repeat) {
+      const hasVideo = Boolean(findActiveVideo());
+      if (hasVideo || isOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        toggleDrawer();
+        return;
+      }
+
+      if (document.querySelectorAll('iframe').length > 0) {
+        e.preventDefault();
+        forwardToggleToIframes();
+      }
+      return;
+    }
+
+    // Escape: close Settings sheet first, then manual edit box, otherwise close drawer and resume playback
+    if (e.key === 'Escape' && !e.repeat && isOpen) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      if (isSettingsOpen) {
+        setSettingsOpen(false);
+        return;
+      }
+      if (isManualOpen) {
+        setManualBoxOpen(false);
+        return;
+      }
+      closeDrawer();
+    }
+  }
+
+  function handleWindowMessage(e) {
+    const data = e?.data;
+    if (!data) return;
+
+    if (data.source === 'watch-buddy-hook' && data.type === 'SUBTITLE_TRACK_RAW') {
+      ingestRawSubtitleTrack(data.url, data.body);
+      return;
+    }
+
+    if (data.source !== 'watch-buddy' || data.type !== 'TOGGLE_DRAWER') {
+      return;
+    }
+    if (findActiveVideo() || isOpen) {
+      toggleDrawer();
+    } else {
+      forwardToggleToIframes();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Initialize listeners & subtitle observers
+  // ---------------------------------------------------------------------------
+  loadInitialSettings();
+  startSubtitleObservers();
+  window.addEventListener('keydown', handleKeyDown, true);
+  window.addEventListener('mouseup', handleTokenMouseUp, true);
+  window.addEventListener('message', handleWindowMessage);
+  window.addEventListener('popstate', checkSpaNavigation);
+  document.addEventListener('yt-navigate-finish', checkSpaNavigation);
+  document.addEventListener('fullscreenchange', handleFullscreenChange);
+  document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
+})();

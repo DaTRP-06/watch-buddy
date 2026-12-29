@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Watch Buddy</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body data-theme="slate">
+  <main class="popup">
+    <header class="header">
+      <div class="brand">
+        <span class="dot" aria-hidden="true"></span>
+        <h1>Watch Buddy</h1>
+      </div>
+      <span class="phase-badge">v1.0</span>
+    </header>
+
+    <p class="subtitle">Gemini Brain &amp; Show Bibles</p>
+
+    <section class="card" aria-label="Shortcuts">
+      <div class="shortcut-row">
+        <span>Pause &amp; toggle drawer</span>
+        <span class="keys"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>A</kbd></span>
+      </div>
+      <div class="shortcut-row">
+        <span>Close &amp; resume</span>
+        <span class="keys"><kbd>Esc</kbd></span>
+      </div>
+    </section>
+
+    <section class="card" aria-label="Drawer theme">
+      <div class="section-label">Drawer Theme</div>
+      <div class="theme-grid">
+        <button type="button" class="theme-btn" data-set-theme="slate">Cinema Slate</button>
+        <button type="button" class="theme-btn" data-set-theme="paper">Warm Paper</button>
+      </div>
+    </section>
+
+    <section class="card" aria-label="Gemini API settings">
+      <div class="section-label">Gemini API Settings</div>
+      <div class="field-group">
+        <label class="field-label" for="gemini-key-input">API Key</label>
+        <div class="inline-row">
+          <input
+            type="password"
+            id="gemini-key-input"
+            class="text-input"
+            placeholder="AIza…"
+            autocomplete="off"
+            spellcheck="false"
+          >
+          <button type="button" id="gemini-key-save" class="action-btn action-btn-primary">Save</button>
+        </div>
+        <div id="gemini-key-status" class="status-text">Not configured yet.</div>
+      </div>
+
+      <div class="field-group">
+        <label class="field-label" for="gemini-model-select">Model</label>
+        <select id="gemini-model-select" class="select-input">
+          <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (default)</option>
+          <option value="gemini-3.8-flash">gemini-3.8-flash</option>
+          <option value="__custom__">Custom model…</option>
+        </select>
+        <div id="custom-model-row" class="inline-row" hidden>
+          <input
+            type="text"
+            id="custom-model-input"
+            class="text-input"
+            placeholder="e.g. gemini-2.5-flash"
+            autocomplete="off"
+            spellcheck="false"
+          >
+          <button type="button" id="custom-model-save" class="action-btn">Apply</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" aria-label="Show Bible manager">
+      <div class="section-label">Show Bible</div>
+      <select id="bible-select" class="select-input" aria-label="Active Show Bible">
+        <option value="">General Russian</option>
+      </select>
+      <div class="btn-row">
+        <button type="button" id="bible-new-btn" class="action-btn">+ New</button>
+        <button type="button" id="bible-edit-btn" class="action-btn" disabled>Edit</button>
+        <button type="button" id="bible-delete-btn" class="action-btn action-btn-danger" disabled>Delete</button>
+      </div>
+
+      <div id="bible-editor" class="editor-box" hidden>
+        <input
+          type="text"
+          id="bible-name-input"
+          class="text-input"
+          placeholder="Show title (e.g. Youjo Senki)"
+          autocomplete="off"
+        >
+        <textarea
+          id="bible-content-input"
+          class="textarea-input"
+          rows="8"
+          placeholder="Markdown notes: premise, factions, plot state, friction log…"
+        ></textarea>
+        <div class="btn-row editor-actions">
+          <button type="button" id="bible-cancel-btn" class="action-btn">Cancel</button>
+          <button type="button" id="bible-save-btn" class="action-btn action-btn-primary">Save Show Bible</button>
+        </div>
+      </div>
+      <div id="bible-status" class="status-text">Using General Russian mode.</div>
+    </section>
+  </main>
+
+  <script src="../storage.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
