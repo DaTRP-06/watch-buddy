@@ -17,9 +17,9 @@ watch-buddy/
 ├── background.js          # Service worker: screenshots, Gemini API, Wiktionary lookup, fallback translation
 ├── storage.js             # Shared WatchBuddyStorage wrapper for chrome.storage.local (loaded in SW, content, popup)
 ├── content.js             # Video control, 3-tier subtitle buffer, Shadow DOM drawer, Settings sheet, token selection
-├── drawer.css             # Cinema Slate & Warm Paper themes + floating card layout (loaded into Shadow DOM)
+├── drawer.css             # Cinema Slate & Warm Alabaster themes + floating card layout (loaded into Shadow DOM)
 └── popup/
-    ├── popup.html         # Extension toolbar UI: theme, API key, model selector, Show Bible manager
+    ├── popup.html         # Extension toolbar UI: theme, API key, model selector, Saved Context manager
     ├── popup.css
     └── popup.js
 ```
@@ -44,11 +44,12 @@ watch-buddy/
 Clean, calm Notion-meets-Kindle aesthetic with warm orange accents. Font stack: `'Inter', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif`.
 
 ### Theme Tokens
-| Token | Cinema Slate (Default) | Warm Paper (Light Mode) |
+| Token | Cinema Slate (Default) | Warm Alabaster (Light Mode) |
 | --- | --- | --- |
-| `--bg-drawer` | `rgba(20, 20, 22, 0.88)` + `backdrop-filter: blur(14px)` | `rgba(250, 248, 245, 0.94)` + `backdrop-filter: blur(14px)` |
+| `--bg-drawer` | `rgba(20, 20, 22, 0.88)` + `backdrop-filter: blur(14px)` | `rgba(245, 242, 235, 0.82)` + `backdrop-filter: blur(14px)` |
+| `--bg-chrome` | `#1F1F24` (opaque header/footer) | `#EBE6DC` (opaque header/footer) |
 | `--bg-card` | `#1E1E22` | `#FFFFFF` |
-| `--border` | `#2E2E34` | `#E8E4DC` |
+| `--border` | `#2E2E34` | `#DCD5C9` |
 | `--text-primary` | `#F5F5F4` | `#1C1917` |
 | `--text-secondary` | `#A8A29E` | `#78716C` |
 | `--accent` | `#F97316` | `#EA580C` |
@@ -57,8 +58,8 @@ Clean, calm Notion-meets-Kindle aesthetic with warm orange accents. Font stack: 
 
 ### Layout & Typography
 - **Drawer (Floating Card in Both Windowed & Fullscreen Modes)**: Slides in from the right edge as a rounded floating card (`top: clamp(12px, 6vh, 52px); right: 14px; bottom: 54px; width: 380px; max-width: calc(100vw - 28px); border-radius: 14px; border: 1px solid var(--border);`) with soft elevation shadow so the video player's timeline and corner controls remain clickable in both fullscreen and windowed modes.
-- **Header (Pinned Top)**: Compact bar with active Show Bible badge (or `General Russian`) on the left, and icon buttons on the right: **Settings (`⚙`)**, **Wrap Episode**, **Reset Chat**, and **Close (`×`)**.
-- **Pull-Down Settings Sheet**: Clicking `⚙` pulls down a compact overlay sheet (`max-height: 82%`, rounded bottom corners) right beneath the pinned header over a dimmed backdrop — containing **Theme** (`Cinema Slate` / `Warm Paper`), **Gemini API Key**, **Model** selector (with custom model input), and **Show Bible** dropdown + Add/Edit/Delete Markdown editor. Mirrored in the toolbar popup (`popup/popup.html`) and synced via `chrome.storage.local`.
+- **Header (Pinned Top)**: Compact bar with minimal orange dot when `General Russian` is active (or full orange pill + title when a **Saved Context** is selected), and icon buttons on the right: **Settings (`⚙`)**, **Wrap Episode**, **Reset Chat**, and **Close (`×`)**.
+- **Pull-Down Settings Sheet**: Clicking `⚙` pulls down a compact overlay sheet (`max-height: 82%`, rounded bottom corners) right beneath the pinned header over a dimmed backdrop — containing **Theme** (`Cinema Slate` / `Warm Alabaster`), **Gemini API Key** (save confirmation auto-hides after ~2.8s), **Model** selector (with custom model input), and **Saved Context** dropdown + `?` help tooltip + Add/Edit/Delete Markdown editor. Mirrored in the toolbar popup (`popup/popup.html`) and synced via `chrome.storage.local`.
 - **Current Line Card (Quick Check)**:
   - Timestamp divider (`── 13:11 ──`)
   - Russian subtitle line at `21px`, font-weight `500`, generous line-height (`1.5`).
@@ -117,8 +118,8 @@ Clean, calm Notion-meets-Kindle aesthetic with warm orange accents. Font stack: 
 ### E. Session Memory & Screenshot Stripping
 - **Per-Episode Session**: Keyed by normalized tab URL (keeping `?v=` on YouTube and stripping noisy params/hashes) in `chrome.storage.local` (capped at 20 episodes × 40 text turns). Every `Ctrl + Shift + A` pause appends to the same episode conversation so Gemini remembers earlier questions from the same episode. Resettable via header **Reset Chat**.
 - **Screenshot Stripping (Critical for Cost)**: On each user message, `background.js` calls `chrome.tabs.captureVisibleTab(sender.tab.windowId, { format: 'jpeg', quality: 75 })` and sends it with the current turn only. Immediately after receiving Gemini's reply, only text turns (`[Timestamp] | Subtitle | Focus | User Q` + reply) are persisted via `storage.js` (zero base64 image data stored or re-sent).
-- **Show Bibles**: Stored as named Markdown entries in `chrome.storage.local` (e.g., `Youjo Senki`). Each Show Bible includes Premise/Factions/Glossary, Current Plot State, and a Friction Log (recent grammar/idioms asked).
-- **Wrap Episode**: Clicking **Wrap Episode** sends the episode's Q&A log + spoiler-locked recent subtitles + active Show Bible to Gemini and saves the updated Markdown back to `chrome.storage.local`.
+- **Saved Contexts**: Stored as named Markdown entries in `chrome.storage.local` (e.g., `Youjo Senki`; internal key `wb_show_bibles` retained for backwards compatibility). Each Saved Context includes Premise/Factions/Glossary, Current Plot State, and a Friction Log (recent grammar/idioms asked).
+- **Wrap Episode**: Clicking **Wrap Episode** sends the episode's Q&A log + spoiler-locked recent subtitles + active Saved Context to Gemini and saves the updated Markdown back to `chrome.storage.local`.
 
 ---
 
@@ -134,9 +135,9 @@ RULES
 2. STRUCTURE Give the direct natural meaning or answer in line 1, followed by 1–2 concise bullets on the grammar quirk, register, or scene context that actually matters. Skip formal textbook lectures; use plain, real-world explanations and analogies.
 3. STRICTLY SPOILER-FREE Never mention plot events, character fates, or twists beyond the current scene and transcript provided.
 4. PARTIAL PHRASE AUTO-EXPAND You will receive both `full_line` and an optional `focused_span`. If `focused_span` is only part of a larger idiom, fixed expression, or verb+preposition frame in `full_line`, briefly state what the highlighted piece means literally, then flag the full chunk and its combined meaning.
-5. CONTINUITY Reference earlier questions from this episode or the Show Bible's Friction Log briefly when a pattern repeats.
+5. CONTINUITY Reference earlier questions from this episode or the Saved Context's Friction Log briefly when a pattern repeats.
 
-ACTIVE SHOW BIBLE
+ACTIVE SAVED CONTEXT
 {{SHOW_BIBLE_OR_GENERAL_MODE}}
 ```
 
@@ -146,4 +147,4 @@ ACTIVE SHOW BIBLE
 - **Phase 1 — Shell & Fullscreen Drawer UI** *(Done)*: `manifest.json`, `content.js`, `drawer.css`, `popup` skeleton, `Ctrl + Shift + A` / `Esc`, Shadow DOM fullscreen mounting + Theater fallback, Cinema Slate & Warm Paper themes.
 - **Phase 2 — Universal Subtitle Buffer & Local Translation** *(Done + Upgraded)*: `subtitle_hook.js` full-track slicing (`timedtext`, `.vtt`, `.srt`, `textTracks.cues`), scrub-safe DOM fallback (>20s jump clearing), clickable `Recent (N/15)` panel, Tier 2/3 fallbacks, zero-cost local `Translator` API + fallback.
 - **Phase 3 — Token-Snapping Selection & Dictionary Card** *(Done + Upgraded)*: Click/drag whole-word highlighting, `[Focus: ...]` chip, free English Wiktionary REST API with HTML-first inflection parsing, stress marks, base-lemma auto-fetch, and `Map` caching.
-- **Phase 4 — Gemini API Brain, Screenshots, Show Bibles & UI Polish** *(Done)*: `storage.js`, `captureVisibleTab()` with doubly-enforced screenshot stripping, per-episode continuous chat, Wrap Episode auto-updater, floating rounded card layout in **both** windowed and fullscreen modes, and pull-down **Settings (`⚙`)** overlay sheet in the drawer header.
+- **Phase 4 — Gemini API Brain, Screenshots, Saved Context & UI Polish** *(Done)*: `storage.js`, `captureVisibleTab()` with doubly-enforced screenshot stripping, per-episode continuous chat, Wrap Episode auto-updater, floating rounded card layout in **both** windowed and fullscreen modes, and pull-down **Settings (`⚙`)** overlay sheet in the drawer header.

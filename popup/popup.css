@@ -31,9 +31,9 @@ body[data-theme="slate"] {
 }
 
 body[data-theme="paper"] {
-  --bg-drawer: #FAF8F5;
+  --bg-drawer: #EBE6DC;
   --bg-card: #FFFFFF;
-  --border: #E8E4DC;
+  --border: #DCD5C9;
   --text-primary: #1C1917;
   --text-secondary: #78716C;
   --accent: #EA580C;
@@ -108,6 +108,73 @@ h1 {
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--text-secondary);
+}
+
+.section-label-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.help-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.help-icon {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--bg-drawer);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: help;
+  user-select: none;
+  padding: 0;
+  transition: border-color 120ms ease, color 120ms ease;
+}
+
+.help-wrap:hover .help-icon,
+.help-icon:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+  outline: none;
+}
+
+.help-tooltip {
+  position: absolute;
+  left: -10px;
+  bottom: calc(100% + 7px);
+  width: 220px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.2);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 1.45;
+  text-transform: none;
+  letter-spacing: normal;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 140ms ease, transform 140ms ease;
+  z-index: 20;
+}
+
+.help-wrap:hover .help-tooltip,
+.help-wrap:focus-within .help-tooltip {
+  opacity: 1;
+  transform: translateY(0);
 }
 
 .field-group {
@@ -214,6 +281,10 @@ kbd {
   color: var(--text-secondary);
 }
 
+.secret-input {
+  -webkit-text-security: disc;
+}
+
 .textarea-input {
   resize: vertical;
   min-height: 110px;
@@ -287,6 +358,10 @@ kbd {
   font-size: 11px;
   line-height: 1.35;
   color: var(--text-secondary);
+}
+
+.status-text:empty {
+  display: none;
 }
 
 .status-text.status-ok {

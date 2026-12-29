@@ -23,9 +23,9 @@ RULES
 2. STRUCTURE Give the direct natural meaning or answer in line 1, followed by 1–2 concise bullets on the grammar quirk, register, or scene context that actually matters. Skip formal textbook lectures; use plain, real-world explanations and analogies.
 3. STRICTLY SPOILER-FREE Never mention plot events, character fates, or twists beyond the current scene and transcript provided.
 4. PARTIAL PHRASE AUTO-EXPAND You will receive both \`full_line\` and an optional \`focused_span\`. If \`focused_span\` is only part of a larger idiom, fixed expression, or verb+preposition frame in \`full_line\`, briefly state what the highlighted piece means literally, then flag the full chunk and its combined meaning.
-5. CONTINUITY Reference earlier questions from this episode or the Show Bible's Friction Log briefly when a pattern repeats.
+5. CONTINUITY Reference earlier questions from this episode or the Saved Context's Friction Log briefly when a pattern repeats.
 
-ACTIVE SHOW BIBLE
+ACTIVE SAVED CONTEXT
 {{SHOW_BIBLE_OR_GENERAL_MODE}}`;
 
 async function fetchJsonWithTimeout(url, options = {}, timeoutMs = FETCH_TIMEOUT_MS) {
@@ -455,7 +455,7 @@ async function callGeminiGenerateContent({ apiKey, model, systemText, contents }
     const data = await response.json().catch(() => null);
     if (!response.ok) {
       const apiMsg = data?.error?.message || `HTTP ${response.status}`;
-      throw new Error(`Gemini API error: ${apiMsg}`);
+      throw new Error(`API error: ${apiMsg}`);
     }
 
     const parts = data?.candidates?.[0]?.content?.parts;
@@ -467,13 +467,13 @@ async function callGeminiGenerateContent({ apiKey, model, systemText, contents }
       : '';
 
     if (!replyText) {
-      throw new Error('Gemini returned an empty reply.');
+      throw new Error('Your buddy returned an empty reply.');
     }
 
     return replyText;
   } catch (err) {
     if (err?.name === 'AbortError') {
-      throw new Error('Gemini request timed out.');
+      throw new Error('Request to your buddy timed out.');
     }
     throw err;
   } finally {
@@ -497,7 +497,7 @@ async function handleGeminiAsk(message, sender) {
   if (!settings.apiKey) {
     return {
       ok: false,
-      error: 'Add your Gemini API key in the Watch Buddy popup first.'
+      error: 'Add your API key in Watch Buddy Settings first.'
     };
   }
 
@@ -594,7 +594,7 @@ async function handleGeminiWrapEpisode(message, sender) {
   if (!settings.apiKey) {
     return {
       ok: false,
-      error: 'Add your Gemini API key in the Watch Buddy popup first.'
+      error: 'Add your API key in Watch Buddy Settings first.'
     };
   }
 
@@ -605,7 +605,7 @@ async function handleGeminiWrapEpisode(message, sender) {
   if (!activeBible) {
     return {
       ok: false,
-      error: 'Select or create a Show Bible in the popup to wrap an episode.'
+      error: 'Select or create a Saved Context in Settings to wrap an episode.'
     };
   }
 
@@ -626,8 +626,8 @@ async function handleGeminiWrapEpisode(message, sender) {
         .join('\n')
     : '(No questions asked in this episode.)';
 
-  const wrapSystem = `You maintain concise, strictly spoiler-free Markdown Show Bibles for a Russian language learner.
-Return ONLY the updated Show Bible Markdown (no surrounding code fences, no preamble).
+  const wrapSystem = `You maintain concise, strictly spoiler-free Markdown Saved Context notes for a Russian language learner.
+Return ONLY the updated Saved Context Markdown (no surrounding code fences, no preamble).
 Keep these sections:
 ## Premise, Factions & Glossary
 ## Current Plot State
@@ -635,10 +635,10 @@ Keep these sections:
 Preserve existing facts, update Current Plot State concisely with only what appeared in the provided episode log/subtitles (never invent or spoil future events), and add newly asked grammar/idioms/vocab patterns to Friction Log without duplicates.`;
 
   const wrapPrompt = [
-    `EXISTING SHOW BIBLE (${activeBible.name}):\n${activeBible.content || '(empty)'}`,
+    `EXISTING SAVED CONTEXT (${activeBible.name}):\n${activeBible.content || '(empty)'}`,
     `EPISODE Q&A LOG:\n${qaLog}`,
     `RECENT CAPTURED SUBTITLES:\n${recentBlock}`,
-    'Update the Show Bible Markdown for the next episode.'
+    'Update the Saved Context Markdown for the next episode.'
   ].join('\n\n');
 
   const updatedMarkdown = await callGeminiGenerateContent({

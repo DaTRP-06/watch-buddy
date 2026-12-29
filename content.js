@@ -20,7 +20,7 @@
   const CAPTURE_THROTTLE_MS = 80;
   const TOKEN_REGEX = /([\p{L}\p{N}]+(?:['’\-–][\p{L}\p{N}]+)*)/gu;
 
-  const NO_TRACK_MESSAGE = 'No text track detected — screenshot will be sent to Gemini';
+  const NO_TRACK_MESSAGE = 'No text track detected — screenshot will be sent to your buddy';
   const TRANSLATING_MESSAGE = 'Translating…';
   const TRANSLATOR_UNAVAILABLE_MESSAGE = 'Local translator unavailable';
 
@@ -77,8 +77,14 @@
   let activeBibleName = 'General Russian';
   let isGeminiLoading = false;
   let isWrappingEpisode = false;
+  let apiStatusTimer = null;
   let sessionLoadedForUrl = '';
   let isSettingsOpen = false;
+  let isContextMenuOpen = false;
+  let hasPlayedIntro = false;
+  let introTimer = null;
+  let stylesheetReady = false;
+  let stylesheetCallbacks = [];
   let editingBibleId = null;
   let settingsState = {
     theme: DEFAULT_THEME,
@@ -143,7 +149,7 @@
   }
 
   function normalizeTheme(value) {
-    return value === 'paper' ? 'paper' : 'slate';
+    return value === 'paper' || value === 'paper-warm' ? 'paper' : 'slate';
   }
 
   function getFullscreenElement() {
@@ -182,22 +188,52 @@
     if (refs?.root) {
       refs.root.dataset.theme = currentTheme;
     }
-    if (refs?.themeSlateBtn && refs?.themePaperBtn) {
-      refs.themeSlateBtn.classList.toggle('wb-active', currentTheme === 'slate');
-      refs.themePaperBtn.classList.toggle('wb-active', currentTheme === 'paper');
-      refs.themeSlateBtn.setAttribute('aria-pressed', String(currentTheme === 'slate'));
-      refs.themePaperBtn.setAttribute('aria-pressed', String(currentTheme === 'paper'));
+    if (refs?.themeButtons) {
+      for (const [themeId, btn] of Object.entries(refs.themeButtons)) {
+        const isActive = currentTheme === themeId;
+        btn.classList.toggle('wb-active', isActive);
+        btn.setAttribute('aria-pressed', String(isActive));
+      }
     }
     if (persist) {
       saveTheme(currentTheme);
     }
   }
 
+  let badgeClearTimer = null;
+  let badgeRevealTimer = null;
+  let suppressBadgeSyncUntil = 0;
+
   function applyBadgeName(name) {
-    activeBibleName = String(name || '').trim() || 'General Russian';
-    if (refs?.badgeText) {
-      refs.badgeText.textContent = activeBibleName;
-      refs.badge.title = `Active Show Bible: ${activeBibleName}`;
+    const clean = String(name || '').trim();
+    const isGeneral = !clean || clean === 'General Russian';
+    activeBibleName = isGeneral ? 'General Russian' : clean;
+    if (refs?.badge && refs?.badgeText) {
+      if (badgeClearTimer) {
+        clearTimeout(badgeClearTimer);
+        badgeClearTimer = null;
+      }
+      refs.badgeText.hidden = false;
+      if (isGeneral) {
+        refs.badge.classList.add('wb-badge-minimal');
+        badgeClearTimer = setTimeout(() => {
+          badgeClearTimer = null;
+          if (activeBibleName === 'General Russian' && refs?.badgeText) {
+            refs.badgeText.textContent = '';
+          }
+        }, 210);
+      } else {
+        refs.badgeText.textContent = activeBibleName;
+        // Let layout register text before expanding so left-to-right pull animates smoothly
+        requestAnimationFrame(() => {
+          if (activeBibleName !== 'General Russian' && refs?.badge) {
+            refs.badge.classList.remove('wb-badge-minimal');
+          }
+        });
+      }
+      refs.badge.title = isGeneral
+        ? 'General Russian'
+        : `Active Saved Context: ${activeBibleName}`;
     }
   }
 
@@ -252,7 +288,9 @@
         applyTheme(changes[STORAGE_KEY_THEME].newValue, false);
       }
       if (changes[STORAGE_KEY_SHOW_BIBLES] || changes[STORAGE_KEY_ACTIVE_BIBLE]) {
-        refreshActiveBibleBadge();
+        if (!isContextMenuOpen && Date.now() >= suppressBadgeSyncUntil) {
+          refreshActiveBibleBadge();
+        }
         if (isSettingsOpen) {
           refreshSettingsSheet();
         }
@@ -1601,13 +1639,25 @@
     hostEl = document.createElement('div');
     hostEl.id = 'watch-buddy-host';
     hostEl.style.cssText =
-      'position:fixed;inset:0;z-index:2147483647;pointer-events:none;margin:0;padding:0;border:0;background:transparent;';
+      'position:fixed;inset:0;z-index:2147483647;pointer-events:none;margin:0;padding:0;border:0;background:transparent;visibility:hidden;';
 
     shadow = hostEl.attachShadow({ mode: 'open' });
 
     const stylesheet = document.createElement('link');
     stylesheet.rel = 'stylesheet';
     stylesheet.href = chrome.runtime.getURL('drawer.css');
+    let revealed = false;
+    const revealHost = () => {
+      if (revealed) return;
+      revealed = true;
+      stylesheetReady = true;
+      hostEl.style.visibility = '';
+      const cbs = stylesheetCallbacks.splice(0, stylesheetCallbacks.length);
+      for (const cb of cbs) cb();
+    };
+    stylesheet.addEventListener('load', revealHost, { once: true });
+    stylesheet.addEventListener('error', revealHost, { once: true });
+    setTimeout(revealHost, 150);
 
     const root = document.createElement('div');
     root.className = 'wb-root';
@@ -1638,14 +1688,64 @@
     const header = document.createElement('header');
     header.className = 'wb-header';
 
-    const badge = document.createElement('div');
-    badge.className = 'wb-bible-badge';
-    badge.title = `Active Show Bible: ${activeBibleName}`;
+    const contextWrap = document.createElement('div');
+    contextWrap.className = 'wb-context-wrap';
+
+    const isInitialGeneral = !activeBibleName || activeBibleName === 'General Russian';
+    const badge = document.createElement('button');
+    badge.type = 'button';
+    badge.className = isInitialGeneral ? 'wb-bible-badge wb-badge-minimal' : 'wb-bible-badge';
+    badge.title = `Active Saved Context: ${activeBibleName}`;
+    badge.setAttribute('aria-haspopup', 'listbox');
+    badge.setAttribute('aria-expanded', 'false');
+    badge.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setContextMenuOpen(!isContextMenuOpen);
+    });
+    const logoImg = document.createElement('img');
+    logoImg.className = 'wb-badge-logo';
+    logoImg.src = chrome.runtime.getURL('assets/logo.png');
+    logoImg.alt = 'Watch Buddy';
     const dot = document.createElement('span');
     dot.className = 'wb-bible-dot';
     const badgeText = document.createElement('span');
     badgeText.textContent = activeBibleName;
-    badge.append(dot, badgeText);
+    badge.append(logoImg, dot, badgeText);
+
+    const contextMenu = document.createElement('div');
+    contextMenu.className = 'wb-context-menu';
+    contextMenu.setAttribute('role', 'listbox');
+    contextMenu.setAttribute('aria-label', 'Switch Saved Context');
+
+    const contextLogoBtn = document.createElement('button');
+    contextLogoBtn.type = 'button';
+    contextLogoBtn.className = 'wb-context-logo-btn';
+    contextLogoBtn.title = 'Close context switcher';
+    contextLogoBtn.setAttribute('aria-label', 'Close context switcher');
+    const menuLogoImg = document.createElement('img');
+    menuLogoImg.src = chrome.runtime.getURL('assets/logo.png');
+    menuLogoImg.alt = 'Watch Buddy';
+    contextLogoBtn.appendChild(menuLogoImg);
+    contextLogoBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setContextMenuOpen(false);
+    });
+
+    const contextList = document.createElement('div');
+    contextList.className = 'wb-context-list';
+
+    contextMenu.append(contextLogoBtn, contextList);
+    contextWrap.append(badge, contextMenu);
+
+    // Close context dropdown when clicking anywhere else inside the drawer
+    drawer.addEventListener('click', (e) => {
+      if (!isContextMenuOpen) return;
+      const target = e.target;
+      if (target instanceof Element && target.closest('.wb-context-wrap')) {
+        return;
+      }
+      setContextMenuOpen(false);
+    });
 
     const actions = document.createElement('div');
     actions.className = 'wb-header-actions';
@@ -1660,7 +1760,7 @@
     const wrapBtn = createIconButton({
       className: 'wb-icon-btn',
       icon: ICONS.wrap,
-      title: 'Wrap Episode (Update Show Bible)',
+      title: 'Wrap Episode (Update Saved Context)',
       onClick: wrapCurrentEpisode
     });
 
@@ -1679,7 +1779,7 @@
     });
 
     actions.append(settingsBtn, wrapBtn, resetBtn, closeBtn);
-    header.append(badge, actions);
+    header.append(contextWrap, actions);
 
     // Content wrap below the pinned header (anchors the pull-down Settings sheet)
     const contentWrap = document.createElement('div');
@@ -1884,35 +1984,38 @@
     const themeGrid = document.createElement('div');
     themeGrid.className = 'wb-settings-theme-grid';
 
-    const themeSlateBtn = document.createElement('button');
-    themeSlateBtn.type = 'button';
-    themeSlateBtn.className = 'wb-settings-theme-btn';
-    themeSlateBtn.innerHTML = `${ICONS.moon}<span>Cinema Slate</span>`;
-    themeSlateBtn.addEventListener('click', () => applyTheme('slate', true));
-
-    const themePaperBtn = document.createElement('button');
-    themePaperBtn.type = 'button';
-    themePaperBtn.className = 'wb-settings-theme-btn';
-    themePaperBtn.innerHTML = `${ICONS.sun}<span>Warm Paper</span>`;
-    themePaperBtn.addEventListener('click', () => applyTheme('paper', true));
-
-    themeGrid.append(themeSlateBtn, themePaperBtn);
+    const themeOptions = [
+      { id: 'slate', label: 'Cinema Slate', icon: ICONS.moon },
+      { id: 'paper', label: 'Warm Alabaster', icon: ICONS.sun }
+    ];
+    const themeButtons = {};
+    for (const opt of themeOptions) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'wb-settings-theme-btn';
+      btn.innerHTML = `${opt.icon}<span>${opt.label}</span>`;
+      btn.addEventListener('click', () => applyTheme(opt.id, true));
+      themeButtons[opt.id] = btn;
+      themeGrid.appendChild(btn);
+    }
     themeSection.append(themeLabel, themeGrid);
 
-    // Gemini API Key section
+    // API Key section
     const apiSection = document.createElement('div');
     apiSection.className = 'wb-settings-section';
     const apiLabel = document.createElement('div');
     apiLabel.className = 'wb-settings-label';
-    apiLabel.textContent = 'Gemini API Key';
+    apiLabel.textContent = 'API Key';
     const apiRow = document.createElement('div');
     apiRow.className = 'wb-settings-row';
     const apiKeyInput = document.createElement('input');
-    apiKeyInput.type = 'password';
-    apiKeyInput.className = 'wb-settings-input';
+    apiKeyInput.type = 'text';
+    apiKeyInput.className = 'wb-settings-input wb-secret-input';
     apiKeyInput.placeholder = 'AIza…';
     apiKeyInput.autocomplete = 'off';
     apiKeyInput.spellcheck = false;
+    apiKeyInput.setAttribute('data-lpignore', 'true');
+    apiKeyInput.setAttribute('data-1p-ignore', 'true');
     apiKeyInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
@@ -1927,7 +2030,7 @@
     apiRow.append(apiKeyInput, apiKeySaveBtn);
     const apiKeyStatus = document.createElement('div');
     apiKeyStatus.className = 'wb-settings-status';
-    apiKeyStatus.textContent = 'Not configured yet.';
+    apiKeyStatus.textContent = '';
     apiSection.append(apiLabel, apiRow, apiKeyStatus);
 
     // Model section
@@ -1938,7 +2041,7 @@
     modelLabel.textContent = 'Model';
     const modelSelect = document.createElement('select');
     modelSelect.className = 'wb-settings-select';
-    modelSelect.setAttribute('aria-label', 'Gemini model');
+    modelSelect.setAttribute('aria-label', 'Buddy model');
     const optLite = new Option('gemini-3.5-flash-lite (default)', 'gemini-3.5-flash-lite');
     const optFlash = new Option('gemini-3.8-flash', 'gemini-3.8-flash');
     const optCustom = new Option('Custom model…', Store?.CUSTOM_MODEL_SENTINEL || '__custom__');
@@ -1975,15 +2078,33 @@
     customModelRow.append(customModelInput, customModelSaveBtn);
     modelSection.append(modelLabel, modelSelect, customModelRow);
 
-    // Show Bible section
+    // Saved Context section
     const bibleSection = document.createElement('div');
     bibleSection.className = 'wb-settings-section';
+    const bibleLabelRow = document.createElement('div');
+    bibleLabelRow.className = 'wb-settings-label-row';
     const bibleLabel = document.createElement('div');
     bibleLabel.className = 'wb-settings-label';
-    bibleLabel.textContent = 'Show Bible';
+    bibleLabel.textContent = 'Saved Context';
+
+    const helpWrap = document.createElement('span');
+    helpWrap.className = 'wb-help-wrap';
+    const helpBtn = document.createElement('button');
+    helpBtn.type = 'button';
+    helpBtn.className = 'wb-help-icon';
+    helpBtn.textContent = '?';
+    helpBtn.setAttribute('aria-label', 'What is Saved Context?');
+    const helpTooltip = document.createElement('span');
+    helpTooltip.className = 'wb-help-tooltip';
+    helpTooltip.setAttribute('role', 'tooltip');
+    helpTooltip.textContent =
+      'Spoiler-free Markdown notes (premise, characters, plot state, and recurring grammar) sent to your buddy so it remembers your show across episodes. Click Wrap Episode in the header to auto-update it.';
+    helpWrap.append(helpBtn, helpTooltip);
+    bibleLabelRow.append(bibleLabel, helpWrap);
+
     const bibleSelect = document.createElement('select');
     bibleSelect.className = 'wb-settings-select';
-    bibleSelect.setAttribute('aria-label', 'Active Show Bible');
+    bibleSelect.setAttribute('aria-label', 'Active Saved Context');
     bibleSelect.addEventListener('change', async () => {
       const nextId = bibleSelect.value;
       settingsState.activeBibleId = nextId;
@@ -2045,7 +2166,7 @@
     const bibleSaveBtn = document.createElement('button');
     bibleSaveBtn.type = 'button';
     bibleSaveBtn.className = 'wb-settings-btn wb-settings-btn-primary';
-    bibleSaveBtn.textContent = 'Save Show Bible';
+    bibleSaveBtn.textContent = 'Save Context';
     bibleSaveBtn.addEventListener('click', saveSettingsBible);
     bibleEditorActions.append(bibleCancelBtn, bibleSaveBtn);
     bibleEditor.append(bibleNameInput, bibleContentInput, bibleEditorActions);
@@ -2054,7 +2175,7 @@
     bibleStatus.className = 'wb-settings-status';
     bibleStatus.textContent = 'Using General Russian mode.';
 
-    bibleSection.append(bibleLabel, bibleSelect, bibleBtnRow, bibleEditor, bibleStatus);
+    bibleSection.append(bibleLabelRow, bibleSelect, bibleBtnRow, bibleEditor, bibleStatus);
     settingsSheet.append(themeSection, apiSection, modelSection, bibleSection);
 
     contentWrap.append(body, footer, settingsBackdrop, settingsSheet);
@@ -2074,11 +2195,12 @@
       drawer,
       badge,
       badgeText,
+      contextMenu,
+      contextList,
       settingsBtn,
       settingsBackdrop,
       settingsSheet,
-      themeSlateBtn,
-      themePaperBtn,
+      themeButtons,
       apiKeyInput,
       apiKeyStatus,
       modelSelect,
@@ -2185,11 +2307,13 @@
     if (shadow?.activeElement !== refs.apiKeyInput) {
       refs.apiKeyInput.value = settingsState.apiKey;
     }
-    setSettingsStatus(
-      refs.apiKeyStatus,
-      settingsState.apiKey ? 'Gemini API key saved.' : 'Not configured yet.',
-      settingsState.apiKey ? 'ok' : ''
-    );
+    if (!apiStatusTimer) {
+      setSettingsStatus(
+        refs.apiKeyStatus,
+        settingsState.apiKey ? '' : 'Not configured yet.',
+        ''
+      );
+    }
     renderSettingsModelUI();
     renderSettingsBibleUI();
     applyBadgeName(
@@ -2197,9 +2321,99 @@
     );
   }
 
+  async function renderContextMenu() {
+    if (!Store || !refs?.contextList) return;
+    settingsState = await Store.getSettings();
+    const activeId = settingsState.activeBibleId || '';
+    refs.contextList.replaceChildren();
+
+    const allOptions = [{ id: '', name: 'General Russian' }].concat(
+      settingsState.showBibles.map((b) => ({ id: b.id, name: b.name }))
+    );
+    // Keep the active context first so Stage 1 sideways expansion reveals it right beside the bear
+    const options = allOptions.sort((a, b) => {
+      if (a.id === activeId) return -1;
+      if (b.id === activeId) return 1;
+      return 0;
+    });
+
+    for (const opt of options) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'wb-context-item';
+      btn.setAttribute('role', 'option');
+      const isSelected = opt.id === activeId;
+      btn.classList.toggle('wb-selected', isSelected);
+      btn.setAttribute('aria-selected', String(isSelected));
+
+      const dotEl = document.createElement('span');
+      dotEl.className = 'wb-context-item-dot';
+      const nameEl = document.createElement('span');
+      nameEl.className = 'wb-context-item-name';
+      nameEl.textContent = opt.name;
+
+      btn.append(dotEl, nameEl);
+      btn.addEventListener('click', async () => {
+        settingsState.activeBibleId = opt.id;
+        suppressBadgeSyncUntil = Date.now() + 400;
+        await Store.saveSettings({ activeBibleId: opt.id });
+        const nextName = opt.id ? opt.name : 'General Russian';
+        if (!opt.id) {
+          // Switching to General Russian: clear title immediately underneath the closing dropdown
+          applyBadgeName(nextName);
+          if (refs?.badgeText) refs.badgeText.textContent = '';
+          if (isSettingsOpen) renderSettingsBibleUI();
+          setContextMenuOpen(false);
+          return;
+        }
+        setContextMenuOpen(false);
+        // Switching to a Saved Context: wait for dropdown to tuck in before pulling out the new pill
+        setTimeout(() => {
+          applyBadgeName(nextName);
+          if (isSettingsOpen) {
+            renderSettingsBibleUI();
+          }
+        }, 260);
+      });
+
+      refs.contextList.appendChild(btn);
+    }
+  }
+
+  function setContextMenuOpen(open) {
+    isContextMenuOpen = Boolean(open);
+    if (!refs?.contextMenu || !refs?.badge) return;
+    if (badgeRevealTimer) {
+      clearTimeout(badgeRevealTimer);
+      badgeRevealTimer = null;
+    }
+    refs.badge.setAttribute('aria-expanded', String(isContextMenuOpen));
+    refs.contextMenu.classList.toggle('wb-context-open', isContextMenuOpen);
+    if (isContextMenuOpen) {
+      refs.badge.classList.add('wb-menu-open');
+      renderContextMenu();
+      return;
+    }
+    // When closing while a Saved Context is active, wait for the dropdown to tuck in
+    // before removing .wb-menu-open so the title always pulls cleanly back out left-to-right
+    if (!isOpen || activeBibleName === 'General Russian') {
+      refs.badge.classList.remove('wb-menu-open');
+    } else {
+      badgeRevealTimer = setTimeout(() => {
+        badgeRevealTimer = null;
+        if (!isContextMenuOpen && refs?.badge) {
+          refs.badge.classList.remove('wb-menu-open');
+        }
+      }, 260);
+    }
+  }
+
   function setSettingsOpen(open) {
     isSettingsOpen = Boolean(open);
     if (!refs?.settingsSheet) return;
+    if (isSettingsOpen) {
+      setContextMenuOpen(false);
+    }
     refs.settingsBtn.classList.toggle('wb-active', isSettingsOpen);
     refs.settingsBtn.setAttribute('aria-expanded', String(isSettingsOpen));
     refs.settingsBackdrop.classList.toggle('wb-settings-open', isSettingsOpen);
@@ -2220,9 +2434,20 @@
       settingsState.apiKey = apiKey;
       setSettingsStatus(
         refs.apiKeyStatus,
-        apiKey ? 'Saved! Ready to use Gemini.' : 'API key cleared.',
+        apiKey ? 'Saved! Ready to use your buddy.' : 'API key cleared.',
         apiKey ? 'ok' : ''
       );
+      if (apiStatusTimer) clearTimeout(apiStatusTimer);
+      apiStatusTimer = setTimeout(() => {
+        apiStatusTimer = null;
+        if (refs?.apiKeyStatus) {
+          setSettingsStatus(
+            refs.apiKeyStatus,
+            settingsState.apiKey ? '' : 'Not configured yet.',
+            ''
+          );
+        }
+      }, 2800);
     } catch {
       setSettingsStatus(refs.apiKeyStatus, 'Failed to save API key.', 'error');
     }
@@ -2248,7 +2473,7 @@
     const name = refs.bibleNameInput.value.trim();
     const content = refs.bibleContentInput.value;
     if (!name) {
-      setSettingsStatus(refs.bibleStatus, 'Please enter a Show Bible title.', 'error');
+      setSettingsStatus(refs.bibleStatus, 'Please enter a Saved Context title.', 'error');
       refs.bibleNameInput.focus({ preventScroll: true });
       return;
     }
@@ -2264,7 +2489,7 @@
         setSettingsStatus(refs.bibleStatus, `Saved "${saved.name}".`, 'ok');
       }
     } catch {
-      setSettingsStatus(refs.bibleStatus, 'Failed to save Show Bible.', 'error');
+      setSettingsStatus(refs.bibleStatus, 'Failed to save Saved Context.', 'error');
     }
   }
 
@@ -2570,7 +2795,7 @@
             return;
           }
           if (!response?.ok || !response.reply) {
-            appendMessage('error', response?.error || 'Gemini request failed.');
+            appendMessage('error', response?.error || 'Buddy request failed.');
             return;
           }
           appendMessage('assistant', response.reply);
@@ -2588,7 +2813,7 @@
     if (isWrappingEpisode) return;
     isWrappingEpisode = true;
     if (refs?.wrapBtn) refs.wrapBtn.disabled = true;
-    showToast('Updating Show Bible…');
+    showToast('Updating Saved Context…');
 
     try {
       chrome.runtime.sendMessage(
@@ -2609,7 +2834,7 @@
             showToast(response?.error || 'Could not wrap episode.');
             return;
           }
-          showToast(`Show Bible updated: ${response.bibleName}`);
+          showToast(`Saved Context updated: ${response.bibleName}`);
         }
       );
     } catch {
@@ -2667,19 +2892,69 @@
     refreshOpenCardFromBuffer(activeVideo);
     hydrateEpisodeSessionIfNeeded();
 
-    mountHost();
-    requestAnimationFrame(() => {
-      if (!isOpen || !refs?.root) return;
-      refs.root.classList.add('wb-open');
-      scrollToBottom();
-      focusInput();
-    });
+    const runWhenReady = (fn) => {
+      if (stylesheetReady) {
+        requestAnimationFrame(() => requestAnimationFrame(fn));
+      } else {
+        stylesheetCallbacks.push(() => {
+          requestAnimationFrame(() => requestAnimationFrame(fn));
+        });
+      }
+    };
+
+    if (!hasPlayedIntro) {
+      hasPlayedIntro = true;
+      refs.root.classList.add('wb-intro-condensed');
+      refs.root.classList.remove('wb-open');
+      // Place drawer strictly off-screen BEFORE mounting/revealing so it never flashes at x = 0
+      refs.drawer.style.transition = 'none';
+      refs.drawer.style.transform = 'translateX(calc(100% + 24px))';
+      refs.drawer.style.opacity = '0';
+      mountHost();
+      runWhenReady(() => {
+        if (!isOpen || !refs?.root) return;
+        refs.drawer.style.opacity = '1';
+        void refs.drawer.getBoundingClientRect();
+        requestAnimationFrame(() => {
+          if (!isOpen || !refs?.root) return;
+          refs.drawer.style.transition = '';
+          refs.drawer.style.transform = '';
+          refs.drawer.style.opacity = '';
+          refs.root.classList.add('wb-open');
+          if (introTimer) clearTimeout(introTimer);
+          introTimer = setTimeout(() => {
+            introTimer = null;
+            if (!refs?.root) return;
+            refs.root.classList.remove('wb-intro-condensed');
+            if (isOpen) {
+              scrollToBottom();
+              focusInput();
+            }
+          }, 440);
+        });
+      });
+    } else {
+      mountHost();
+      refs.root.classList.remove('wb-intro-condensed');
+      runWhenReady(() => {
+        if (!isOpen || !refs?.root) return;
+        refs.root.classList.add('wb-open');
+        scrollToBottom();
+        focusInput();
+      });
+    }
   }
 
   function closeDrawer() {
     if (!isOpen) return;
     isOpen = false;
     isManualOpen = false;
+    if (introTimer) {
+      clearTimeout(introTimer);
+      introTimer = null;
+    }
+    refs?.root?.classList.remove('wb-intro-condensed');
+    setContextMenuOpen(false);
     setSettingsOpen(false);
     translationReqId += 1;
     clearTokenSelection();
@@ -2744,11 +3019,15 @@
       return;
     }
 
-    // Escape: close Settings sheet first, then manual edit box, otherwise close drawer and resume playback
+    // Escape: close context menu, Settings sheet, or manual edit box first before closing drawer
     if (e.key === 'Escape' && !e.repeat && isOpen) {
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();
+      if (isContextMenuOpen) {
+        setContextMenuOpen(false);
+        return;
+      }
       if (isSettingsOpen) {
         setSettingsOpen(false);
         return;

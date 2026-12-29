@@ -119,6 +119,10 @@
       }));
   }
 
+  function normalizeTheme(value) {
+    return value === 'paper' || value === 'paper-warm' ? 'paper' : 'slate';
+  }
+
   async function getSettings() {
     const raw = await storageGet([
       KEYS.THEME,
@@ -129,7 +133,7 @@
       KEYS.ACTIVE_BIBLE_ID
     ]);
 
-    const theme = raw[KEYS.THEME] === 'paper' ? 'paper' : 'slate';
+    const theme = normalizeTheme(raw[KEYS.THEME]);
     const apiKey = String(raw[KEYS.GEMINI_API_KEY] || '').trim();
     const modelPreset = String(raw[KEYS.GEMINI_MODEL] || DEFAULT_MODEL).trim() || DEFAULT_MODEL;
     const customModel = String(raw[KEYS.GEMINI_CUSTOM_MODEL] || '').trim();
@@ -154,7 +158,7 @@
   async function saveSettings(partial = {}) {
     const payload = {};
     if (partial.theme !== undefined) {
-      payload[KEYS.THEME] = partial.theme === 'paper' ? 'paper' : 'slate';
+      payload[KEYS.THEME] = normalizeTheme(partial.theme);
     }
     if (partial.apiKey !== undefined) {
       payload[KEYS.GEMINI_API_KEY] = String(partial.apiKey || '').trim();

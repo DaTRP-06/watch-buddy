@@ -16,7 +16,7 @@
       <span class="phase-badge">v1.0</span>
     </header>
 
-    <p class="subtitle">Gemini Brain &amp; Show Bibles</p>
+    <p class="subtitle">Your Buddy &amp; Saved Context</p>
 
     <section class="card" aria-label="Shortcuts">
       <div class="shortcut-row">
@@ -33,26 +33,28 @@
       <div class="section-label">Drawer Theme</div>
       <div class="theme-grid">
         <button type="button" class="theme-btn" data-set-theme="slate">Cinema Slate</button>
-        <button type="button" class="theme-btn" data-set-theme="paper">Warm Paper</button>
+        <button type="button" class="theme-btn" data-set-theme="paper">Warm Alabaster</button>
       </div>
     </section>
 
-    <section class="card" aria-label="Gemini API settings">
-      <div class="section-label">Gemini API Settings</div>
+    <section class="card" aria-label="Buddy API settings">
+      <div class="section-label">API Settings</div>
       <div class="field-group">
         <label class="field-label" for="gemini-key-input">API Key</label>
         <div class="inline-row">
           <input
-            type="password"
+            type="text"
             id="gemini-key-input"
-            class="text-input"
+            class="text-input secret-input"
             placeholder="AIza…"
             autocomplete="off"
             spellcheck="false"
+            data-lpignore="true"
+            data-1p-ignore="true"
           >
           <button type="button" id="gemini-key-save" class="action-btn action-btn-primary">Save</button>
         </div>
-        <div id="gemini-key-status" class="status-text">Not configured yet.</div>
+        <div id="gemini-key-status" class="status-text"></div>
       </div>
 
       <div class="field-group">
@@ -76,9 +78,15 @@
       </div>
     </section>
 
-    <section class="card" aria-label="Show Bible manager">
-      <div class="section-label">Show Bible</div>
-      <select id="bible-select" class="select-input" aria-label="Active Show Bible">
+    <section class="card" aria-label="Saved Context manager">
+      <div class="section-label-row">
+        <div class="section-label">Saved Context</div>
+        <span class="help-wrap">
+          <button type="button" class="help-icon" aria-label="What is Saved Context?">?</button>
+          <span class="help-tooltip" role="tooltip">Spoiler-free Markdown notes (premise, characters, plot state, and recurring grammar) sent to your buddy so it remembers your show across episodes. Click Wrap Episode in the header to auto-update it.</span>
+        </span>
+      </div>
+      <select id="bible-select" class="select-input" aria-label="Active Saved Context">
         <option value="">General Russian</option>
       </select>
       <div class="btn-row">
@@ -103,7 +111,7 @@
         ></textarea>
         <div class="btn-row editor-actions">
           <button type="button" id="bible-cancel-btn" class="action-btn">Cancel</button>
-          <button type="button" id="bible-save-btn" class="action-btn action-btn-primary">Save Show Bible</button>
+          <button type="button" id="bible-save-btn" class="action-btn action-btn-primary">Save Context</button>
         </div>
       </div>
       <div id="bible-status" class="status-text">Using General Russian mode.</div>

@@ -44,6 +44,7 @@
     activeBibleId: ''
   };
   let editingBibleId = null; // null = closed, '' = creating new, string = editing id
+  let keyStatusTimer = null;
 
   function setStatus(el, text, kind = '') {
     el.textContent = text;
@@ -123,11 +124,9 @@
     if (document.activeElement !== keyInput) {
       keyInput.value = state.apiKey;
     }
-    setStatus(
-      keyStatus,
-      state.apiKey ? 'Gemini API key saved.' : 'Not configured yet.',
-      state.apiKey ? 'ok' : ''
-    );
+    if (!keyStatusTimer) {
+      setStatus(keyStatus, state.apiKey ? '' : 'Not configured yet.', '');
+    }
     renderModelControls();
     renderBibleControls();
   }
@@ -148,9 +147,14 @@
       state.apiKey = apiKey;
       setStatus(
         keyStatus,
-        apiKey ? 'Saved! Ready to use Gemini.' : 'API key cleared.',
+        apiKey ? 'Saved! Ready to use your buddy.' : 'API key cleared.',
         apiKey ? 'ok' : ''
       );
+      if (keyStatusTimer) clearTimeout(keyStatusTimer);
+      keyStatusTimer = setTimeout(() => {
+        keyStatusTimer = null;
+        setStatus(keyStatus, state.apiKey ? '' : 'Not configured yet.', '');
+      }, 2800);
     } catch {
       setStatus(keyStatus, 'Failed to save API key.', 'error');
     }
@@ -225,7 +229,7 @@
     const name = bibleNameInput.value.trim();
     const content = bibleContentInput.value;
     if (!name) {
-      setStatus(bibleStatus, 'Please enter a Show Bible title.', 'error');
+      setStatus(bibleStatus, 'Please enter a Saved Context title.', 'error');
       bibleNameInput.focus();
       return;
     }
@@ -241,7 +245,7 @@
         setStatus(bibleStatus, `Saved "${saved.name}".`, 'ok');
       }
     } catch {
-      setStatus(bibleStatus, 'Failed to save Show Bible.', 'error');
+      setStatus(bibleStatus, 'Failed to save Saved Context.', 'error');
     }
   });
 
