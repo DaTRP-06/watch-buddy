@@ -15,11 +15,11 @@ watch-buddy/
 ├── manifest.json          # MV3 config, permissions, content scripts (MAIN + isolated)
 ├── subtitle_hook.js       # MAIN-world hook (document_start) capturing timedtext / .vtt / .srt
 ├── background.js          # Service worker: screenshots, Gemini API, Wiktionary lookup, fallback translation
-├── storage.js             # Shared WatchBuddyStorage wrapper for chrome.storage.local (loaded in SW, content, popup)
-├── content.js             # Video control, 3-tier subtitle buffer, Shadow DOM drawer, Settings sheet, token selection
-├── drawer.css             # Cinema Slate & Warm Alabaster themes + floating card layout (loaded into Shadow DOM)
+├── storage.js             # Shared WatchBuddyStorage wrapper for chrome.storage.local (settings, sessions, savedItems vault)
+├── content.js             # Video control, 3-tier subtitle buffer, Shadow DOM drawer, bookmarks & Vault view, Settings sheet
+├── drawer.css             # Cinema Slate & Warm Alabaster themes + floating card & Vault layout (loaded into Shadow DOM)
 └── popup/
-    ├── popup.html         # Extension toolbar UI: theme, API key, model selector, Saved Context manager
+    ├── popup.html         # Extension toolbar UI: Settings & Saved Vault tabs, theme, API key, model, Saved Context manager
     ├── popup.css
     └── popup.js
 ```
@@ -58,7 +58,7 @@ Clean, calm Notion-meets-Kindle aesthetic with warm orange accents. Font stack: 
 
 ### Layout & Typography
 - **Drawer (Floating Card in Both Windowed & Fullscreen Modes)**: Slides in from the right edge as a rounded floating card (`top: clamp(12px, 6vh, 52px); right: 14px; bottom: 54px; width: 380px; max-width: calc(100vw - 28px); border-radius: 14px; border: 1px solid var(--border);`) with soft elevation shadow so the video player's timeline and corner controls remain clickable in both fullscreen and windowed modes.
-- **Header (Pinned Top)**: Compact bar with minimal orange dot when `General Russian` is active (or full orange pill + title when a **Saved Context** is selected), and icon buttons on the right: **Settings (`⚙`)**, **Wrap Episode**, **Reset Chat**, and **Close (`×`)**.
+- **Header (Pinned Top)**: Compact bar with minimal orange dot when `General Russian` is active (or full orange pill + title when a **Saved Context** is selected), and icon buttons on the right: **Saved Vault (Bookmark)**, **Settings (`⚙`)**, **Wrap Episode**, **Reset Chat**, and **Close (`×`)**.
 - **Pull-Down Settings Sheet**: Clicking `⚙` pulls down a compact overlay sheet (`max-height: 82%`, rounded bottom corners) right beneath the pinned header over a dimmed backdrop — containing **Theme** (`Cinema Slate` / `Warm Alabaster`), **Gemini API Key** (save confirmation auto-hides after ~2.8s), **Model** selector (with custom model input), and **Saved Context** dropdown + `?` help tooltip + Add/Edit/Delete Markdown editor. Mirrored in the toolbar popup (`popup/popup.html`) and synced via `chrome.storage.local`.
 - **Current Line Card (Quick Check)**:
   - Timestamp divider (`── 13:11 ──`)
@@ -121,6 +121,15 @@ Clean, calm Notion-meets-Kindle aesthetic with warm orange accents. Font stack: 
 - **Saved Contexts**: Stored as named Markdown entries in `chrome.storage.local` (e.g., `Youjo Senki`; internal key `wb_show_bibles` retained for backwards compatibility). Each Saved Context includes Premise/Factions/Glossary, Current Plot State, and a Friction Log (recent grammar/idioms asked).
 - **Wrap Episode**: Clicking **Wrap Episode** sends the episode's Q&A log + spoiler-locked recent subtitles + active Saved Context to Gemini and saves the updated Markdown back to `chrome.storage.local`.
 
+### F. Universal Saved Words & Phrases Vault (Anki-Ready)
+- **Shared Storage (`savedItems` in `chrome.storage.local`)**: Accessible from every site/tab and the toolbar popup via `storage.js` (`getSavedItems()`, `saveItem()`, `removeSavedItem()`, `findSavedItemMatch()`, `toggleSavedItem()`, `filterSavedItems()`).
+- **Unified Schema**: `{ id, type ("word"|"phrase"), target, baseForm, pos, formNote, definition, aiNote, sentence, sentenceTranslation, source, timestamp, savedAt, syncedToAnki }`.
+- **Three Zero-Friction Bookmark Entry Points** (outline when unsaved, solid orange `--accent` when saved; re-clicking toggles off via stress-mark-insensitive duplicate matching):
+  1. **Wiktionary Card**: Bookmark icon next to `×` saves `type: "word"` with stressed `baseForm`, `pos`, `formNote`, cleaned definitions, and active line context.
+  2. **Quick Check Card / Multi-Word Focus Bar**: Subtle bookmark icon on the subtitle line (and beside the `[Focus: ...]` chip on multi-word drag) saves `type: "phrase"` with either the highlighted phrase or the full subtitle line plus its translation.
+  3. **WATCH BUDDY Reply Card**: Bookmark icon in the top-right corner saves `type: "word"` (single-word focus) or `"phrase"` with the exact Gemini explanation in `aiNote` and turn metadata (`fullLine`, `sentenceTranslation`, `source`, `timestamp`).
+- **Drawer & Popup Vault UI**: Toggleable from the drawer header bookmark button and a dedicated **Saved** tab in the popup. Features `All` · `Words` · `Phrases` filter pills, live search (Russian text, base form, meaning, or source), scannable expandable cards showing full context/`aiNote`, and inline delete (`×`) that moves items to a **Recycle Bin** (`deletedItems` in `chrome.storage.local`, capped at 100 items). A right-aligned trashcan button beside the filter pills opens the Recycle Bin pop-up modal to restore items, permanently remove individual entries, or **Clear Bin** via an in-UI confirmation banner.
+
 ---
 
 ## 6. Gemini API & System Prompt
@@ -148,3 +157,4 @@ ACTIVE SAVED CONTEXT
 - **Phase 2 — Universal Subtitle Buffer & Local Translation** *(Done + Upgraded)*: `subtitle_hook.js` full-track slicing (`timedtext`, `.vtt`, `.srt`, `textTracks.cues`), scrub-safe DOM fallback (>20s jump clearing), clickable `Recent (N/15)` panel, Tier 2/3 fallbacks, zero-cost local `Translator` API + fallback.
 - **Phase 3 — Token-Snapping Selection & Dictionary Card** *(Done + Upgraded)*: Click/drag whole-word highlighting, `[Focus: ...]` chip, free English Wiktionary REST API with HTML-first inflection parsing, stress marks, base-lemma auto-fetch, and `Map` caching.
 - **Phase 4 — Gemini API Brain, Screenshots, Saved Context & UI Polish** *(Done)*: `storage.js`, `captureVisibleTab()` with doubly-enforced screenshot stripping, per-episode continuous chat, Wrap Episode auto-updater, floating rounded card layout in **both** windowed and fullscreen modes, and pull-down **Settings (`⚙`)** overlay sheet in the drawer header.
+- **v0.2.0 — Universal Saved Words & Phrases Vault (Anki-Ready)** *(Done)*: Unified `savedItems` schema in `chrome.storage.local`, stress-mark-insensitive duplicate-toggling helpers, 3 bookmark entry points (Wiktionary card, Quick Check line / multi-word focus bar, WATCH BUDDY reply card), searchable/filterable Vault views in both the drawer and toolbar popup, and a Recycle Bin (`deletedItems`) with one-click restore and confirmed **Clear Bin**.

@@ -35,6 +35,34 @@
   const bibleSaveBtn = document.getElementById('bible-save-btn');
   const bibleStatus = document.getElementById('bible-status');
 
+  const tabButtons = Array.from(document.querySelectorAll('[data-tab]'));
+  const tabSettings = document.getElementById('tab-settings');
+  const tabSaved = document.getElementById('tab-saved');
+  const savedTabCount = document.getElementById('saved-tab-count');
+  const vaultSearch = document.getElementById('vault-search');
+  const vaultFilterBtns = Array.from(document.querySelectorAll('[data-vault-filter]'));
+  const vaultList = document.getElementById('vault-list');
+  const vaultTrashBtn = document.getElementById('vault-trash-btn');
+  const vaultTrashCount = document.getElementById('vault-trash-count');
+  const trashBackdrop = document.getElementById('trash-backdrop');
+  const trashModal = document.getElementById('trash-modal');
+  const trashModalCount = document.getElementById('trash-modal-count');
+  const trashCloseBtn = document.getElementById('trash-close-btn');
+  const trashList = document.getElementById('trash-list');
+  const trashFooter = document.getElementById('trash-footer');
+  const trashClearBtn = document.getElementById('trash-clear-btn');
+  const trashConfirm = document.getElementById('trash-confirm');
+  const trashConfirmMsg = document.getElementById('trash-confirm-msg');
+  const trashConfirmCancel = document.getElementById('trash-confirm-cancel');
+  const trashConfirmYes = document.getElementById('trash-confirm-yes');
+
+  const CHEVRON_SVG =
+    '<svg class="vault-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+  const CLOSE_SVG =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+  const RESTORE_SVG =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>';
+
   let state = {
     theme: 'slate',
     apiKey: '',
@@ -43,6 +71,14 @@
     showBibles: [],
     activeBibleId: ''
   };
+  let savedItems = [];
+  let deletedItems = [];
+  let activeTab = 'settings';
+  let vaultFilter = 'all';
+  let vaultQuery = '';
+  let isTrashOpen = false;
+  let isConfirmingClear = false;
+  const expandedIds = new Set();
   let editingBibleId = null; // null = closed, '' = creating new, string = editing id
   let keyStatusTimer = null;
 
@@ -118,6 +154,457 @@
     bibleNameInput.focus();
   }
 
+  function formatSavedDate(ts) {
+    if (!Number.isFinite(ts) || ts <= 0) return '';
+    try {
+      return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    } catch {
+      return '';
+    }
+  }
+
+  function extractPlainPreview(text) {
+    return String(text || '')
+      .replace(/\r\n/g, '\n')
+      .replace(/[*_`>#]/g, '')
+      .replace(/^\s*[-•]\s+/gm, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function appendInlineMarkdown(parent, rawText) {
+    const text = String(rawText || '');
+    const tokenRe = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*|_[^_\n]+_)/g;
+    let lastIdx = 0;
+    let match;
+
+    while ((match = tokenRe.exec(text)) !== null) {
+      if (match.index > lastIdx) {
+        parent.appendChild(document.createTextNode(text.slice(lastIdx, match.index)));
+      }
+      const chunk = match[0];
+      if (chunk.startsWith('**') && chunk.endsWith('**')) {
+        const strong = document.createElement('strong');
+        strong.textContent = chunk.slice(2, -2);
+        parent.appendChild(strong);
+      } else if (chunk.startsWith('`') && chunk.endsWith('`')) {
+        const code = document.createElement('code');
+        code.textContent = chunk.slice(1, -1);
+        parent.appendChild(code);
+      } else if (
+        (chunk.startsWith('*') && chunk.endsWith('*')) ||
+        (chunk.startsWith('_') && chunk.endsWith('_'))
+      ) {
+        const em = document.createElement('em');
+        em.textContent = chunk.slice(1, -1);
+        parent.appendChild(em);
+      }
+      lastIdx = match.index + chunk.length;
+    }
+
+    if (lastIdx < text.length) {
+      parent.appendChild(document.createTextNode(text.slice(lastIdx)));
+    }
+  }
+
+  function renderRichText(text) {
+    const container = document.createElement('div');
+    container.className = 'vault-rich';
+
+    const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
+    let currentList = null;
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) {
+        currentList = null;
+        continue;
+      }
+      const bulletMatch = line.match(/^(?:[-*•])\s+(.*)$/);
+      if (bulletMatch) {
+        if (!currentList) {
+          currentList = document.createElement('ul');
+          container.appendChild(currentList);
+        }
+        const li = document.createElement('li');
+        appendInlineMarkdown(li, bulletMatch[1]);
+        currentList.appendChild(li);
+      } else {
+        currentList = null;
+        const p = document.createElement('p');
+        appendInlineMarkdown(p, line);
+        container.appendChild(p);
+      }
+    }
+
+    if (!container.hasChildNodes()) {
+      const p = document.createElement('p');
+      p.textContent = String(text || '');
+      container.appendChild(p);
+    }
+
+    return container;
+  }
+
+  function renderTabs() {
+    for (const btn of tabButtons) {
+      const isActive = btn.dataset.tab === activeTab;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-selected', String(isActive));
+    }
+    if (tabSettings) tabSettings.hidden = activeTab !== 'settings';
+    if (tabSaved) tabSaved.hidden = activeTab !== 'saved';
+    if (savedTabCount) savedTabCount.textContent = String(savedItems.length);
+  }
+
+  function renderVault() {
+    if (savedTabCount) savedTabCount.textContent = String(savedItems.length);
+
+    for (const btn of vaultFilterBtns) {
+      const isActive = btn.dataset.vaultFilter === vaultFilter;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-selected', String(isActive));
+    }
+
+    if (!vaultList) return;
+    vaultList.replaceChildren();
+
+    const filtered = Store.filterSavedItems(savedItems, {
+      filterType: vaultFilter,
+      query: vaultQuery
+    });
+
+    if (filtered.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'vault-empty';
+      empty.textContent =
+        savedItems.length === 0
+          ? 'No saved words or phrases yet. Bookmark items while watching any video.'
+          : 'No saved items match your current filter.';
+      vaultList.appendChild(empty);
+      return;
+    }
+
+    for (const item of filtered) {
+      const isExpanded = expandedIds.has(item.id);
+      const card = document.createElement('article');
+      card.className = isExpanded ? 'vault-card expanded' : 'vault-card';
+
+      const summary = document.createElement('button');
+      summary.type = 'button';
+      summary.className = 'vault-card-summary';
+      summary.setAttribute('aria-expanded', String(isExpanded));
+      summary.addEventListener('click', () => {
+        if (expandedIds.has(item.id)) {
+          expandedIds.delete(item.id);
+        } else {
+          expandedIds.add(item.id);
+        }
+        renderVault();
+      });
+
+      const topRow = document.createElement('div');
+      topRow.className = 'vault-card-top';
+
+      const termWrap = document.createElement('div');
+      termWrap.className = 'vault-term-wrap';
+
+      const term = document.createElement('span');
+      term.className = 'vault-term';
+      term.lang = 'ru';
+      term.textContent = item.baseForm || item.target;
+      termWrap.appendChild(term);
+
+      const posPill = document.createElement('span');
+      posPill.className = 'vault-pos';
+      posPill.textContent = item.pos || item.type;
+      termWrap.appendChild(posPill);
+
+      if (item.aiNote) {
+        const aiBadge = document.createElement('span');
+        aiBadge.className = 'vault-ai-badge';
+        aiBadge.textContent = 'AI';
+        termWrap.appendChild(aiBadge);
+      }
+
+      const chevronWrap = document.createElement('span');
+      chevronWrap.innerHTML = CHEVRON_SVG;
+
+      topRow.append(termWrap, chevronWrap.firstElementChild);
+      summary.appendChild(topRow);
+
+      const previewText =
+        (item.definition ? item.definition.split('\n')[0] : '') ||
+        (item.aiNote ? extractPlainPreview(item.aiNote) : '') ||
+        item.sentenceTranslation ||
+        '';
+      if (previewText) {
+        const preview = document.createElement('p');
+        preview.className = 'vault-preview';
+        preview.textContent = previewText;
+        summary.appendChild(preview);
+      }
+
+      const metaRow = document.createElement('div');
+      metaRow.className = 'vault-meta';
+      const sourceTag = document.createElement('span');
+      sourceTag.className = 'vault-source';
+      sourceTag.textContent = item.source || 'General Russian';
+      metaRow.appendChild(sourceTag);
+      if (item.timestamp) {
+        const tsTag = document.createElement('span');
+        tsTag.className = 'vault-time';
+        tsTag.textContent = item.timestamp;
+        metaRow.appendChild(tsTag);
+      }
+      summary.appendChild(metaRow);
+
+      const details = document.createElement('div');
+      details.className = 'vault-details';
+      details.hidden = !isExpanded;
+
+      if (item.formNote) {
+        const formEl = document.createElement('div');
+        formEl.className = 'vault-form-note';
+        formEl.appendChild(document.createTextNode(`Form here: ${item.formNote}`));
+        if (item.target && item.baseForm && item.target !== item.baseForm) {
+          formEl.appendChild(document.createTextNode(' ('));
+          const strong = document.createElement('strong');
+          strong.lang = 'ru';
+          strong.textContent = item.target;
+          formEl.appendChild(strong);
+          formEl.appendChild(document.createTextNode(')'));
+        }
+        details.appendChild(formEl);
+      }
+
+      if (item.definition) {
+        const defBlock = document.createElement('div');
+        defBlock.className = 'vault-detail-block';
+        const defLabel = document.createElement('div');
+        defLabel.className = 'vault-detail-label';
+        defLabel.textContent = 'Definition';
+        const defText = document.createElement('div');
+        defText.className = 'vault-def-text';
+        for (const line of item.definition.split('\n')) {
+          const p = document.createElement('p');
+          p.textContent = line;
+          defText.appendChild(p);
+        }
+        defBlock.append(defLabel, defText);
+        details.appendChild(defBlock);
+      }
+
+      if (item.sentence || item.sentenceTranslation) {
+        const ctxBlock = document.createElement('div');
+        ctxBlock.className = 'vault-detail-block';
+        const ctxLabel = document.createElement('div');
+        ctxLabel.className = 'vault-detail-label';
+        ctxLabel.textContent = 'Original line';
+        ctxBlock.appendChild(ctxLabel);
+        if (item.sentence) {
+          const ru = document.createElement('p');
+          ru.className = 'vault-sentence';
+          ru.lang = 'ru';
+          ru.textContent = item.sentence;
+          ctxBlock.appendChild(ru);
+        }
+        if (item.sentenceTranslation) {
+          const en = document.createElement('p');
+          en.className = 'vault-translation';
+          en.textContent = item.sentenceTranslation;
+          ctxBlock.appendChild(en);
+        }
+        details.appendChild(ctxBlock);
+      }
+
+      if (item.aiNote) {
+        const aiBlock = document.createElement('div');
+        aiBlock.className = 'vault-detail-block';
+        const aiLabel = document.createElement('div');
+        aiLabel.className = 'vault-detail-label';
+        aiLabel.textContent = 'Watch Buddy note';
+        aiBlock.append(aiLabel, renderRichText(item.aiNote));
+        details.appendChild(aiBlock);
+      }
+
+      const footer = document.createElement('div');
+      footer.className = 'vault-detail-footer';
+      const dateEl = document.createElement('span');
+      dateEl.className = 'vault-date';
+      dateEl.textContent = formatSavedDate(item.savedAt);
+
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'vault-delete-btn';
+      deleteBtn.title = 'Move to Recycle Bin';
+      deleteBtn.setAttribute('aria-label', 'Move to Recycle Bin');
+      deleteBtn.innerHTML = CLOSE_SVG;
+      deleteBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        expandedIds.delete(item.id);
+        await Store.removeSavedItem(item.id);
+        await refreshSavedItems();
+      });
+
+      footer.append(dateEl, deleteBtn);
+      details.appendChild(footer);
+
+      card.append(summary, details);
+      vaultList.appendChild(card);
+    }
+  }
+
+  function setTrashOpen(open) {
+    isTrashOpen = Boolean(open);
+    isConfirmingClear = false;
+    body.classList.toggle('trash-open', isTrashOpen);
+    if (trashBackdrop) trashBackdrop.hidden = !isTrashOpen;
+    if (trashModal) trashModal.hidden = !isTrashOpen;
+    if (isTrashOpen) {
+      renderTrash();
+    }
+  }
+
+  function renderTrash() {
+    const count = deletedItems.length;
+    if (vaultTrashCount) {
+      vaultTrashCount.textContent = String(count);
+      vaultTrashCount.hidden = count === 0;
+    }
+    if (vaultTrashBtn) {
+      vaultTrashBtn.title = count > 0 ? `Recycle Bin (${count})` : 'Recycle Bin';
+      vaultTrashBtn.setAttribute('aria-label', vaultTrashBtn.title);
+    }
+    if (trashModalCount) {
+      trashModalCount.textContent = String(count);
+    }
+    if (!trashList) return;
+    trashList.replaceChildren();
+
+    if (count === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'vault-empty';
+      empty.textContent = 'Recycle bin is empty.';
+      trashList.appendChild(empty);
+      if (trashFooter) trashFooter.hidden = true;
+      isConfirmingClear = false;
+      return;
+    }
+
+    for (const item of deletedItems) {
+      const row = document.createElement('article');
+      row.className = 'trash-item';
+
+      const info = document.createElement('div');
+      info.className = 'trash-item-info';
+
+      const termWrap = document.createElement('div');
+      termWrap.className = 'vault-term-wrap';
+
+      const term = document.createElement('span');
+      term.className = 'vault-term';
+      term.lang = 'ru';
+      term.textContent = item.baseForm || item.target;
+      termWrap.appendChild(term);
+
+      const posPill = document.createElement('span');
+      posPill.className = 'vault-pos';
+      posPill.textContent = item.pos || item.type;
+      termWrap.appendChild(posPill);
+
+      if (item.aiNote) {
+        const aiBadge = document.createElement('span');
+        aiBadge.className = 'vault-ai-badge';
+        aiBadge.textContent = 'AI';
+        termWrap.appendChild(aiBadge);
+      }
+
+      info.appendChild(termWrap);
+
+      const previewText =
+        (item.definition ? item.definition.split('\n')[0] : '') ||
+        (item.aiNote ? extractPlainPreview(item.aiNote) : '') ||
+        item.sentenceTranslation ||
+        '';
+      if (previewText) {
+        const preview = document.createElement('p');
+        preview.className = 'vault-preview';
+        preview.textContent = previewText;
+        info.appendChild(preview);
+      }
+
+      const meta = document.createElement('div');
+      meta.className = 'vault-meta';
+      const sourceTag = document.createElement('span');
+      sourceTag.className = 'vault-source';
+      sourceTag.textContent = item.source || 'General Russian';
+      meta.appendChild(sourceTag);
+      const deletedLabel = formatSavedDate(item.deletedAt);
+      if (deletedLabel) {
+        const dateTag = document.createElement('span');
+        dateTag.className = 'vault-time';
+        dateTag.textContent = `Deleted ${deletedLabel}`;
+        meta.appendChild(dateTag);
+      }
+      info.appendChild(meta);
+
+      const actions = document.createElement('div');
+      actions.className = 'trash-item-actions';
+
+      const restoreBtn = document.createElement('button');
+      restoreBtn.type = 'button';
+      restoreBtn.className = 'trash-restore-btn';
+      restoreBtn.title = 'Restore to Saved Vault';
+      restoreBtn.setAttribute('aria-label', 'Restore to Saved Vault');
+      restoreBtn.innerHTML = RESTORE_SVG;
+      restoreBtn.addEventListener('click', async () => {
+        await Store.restoreDeletedItem(item.id);
+        await refreshSavedItems();
+      });
+
+      const permBtn = document.createElement('button');
+      permBtn.type = 'button';
+      permBtn.className = 'trash-perm-btn';
+      permBtn.title = 'Delete permanently';
+      permBtn.setAttribute('aria-label', 'Delete permanently');
+      permBtn.innerHTML = CLOSE_SVG;
+      permBtn.addEventListener('click', async () => {
+        await Store.permanentlyDeleteItem(item.id);
+        await refreshSavedItems();
+      });
+
+      actions.append(restoreBtn, permBtn);
+      row.append(info, actions);
+      trashList.appendChild(row);
+    }
+
+    if (trashFooter) trashFooter.hidden = false;
+    if (trashClearBtn) trashClearBtn.hidden = isConfirmingClear;
+    if (trashConfirm) trashConfirm.hidden = !isConfirmingClear;
+    if (trashConfirmMsg && isConfirmingClear) {
+      const noun = count === 1 ? 'deleted item' : 'deleted items';
+      trashConfirmMsg.textContent = `Permanently clear ${count} ${noun}? This cannot be undone.`;
+    }
+  }
+
+  async function refreshSavedItems() {
+    try {
+      const [saved, deleted] = await Promise.all([
+        Store.getSavedItems(),
+        Store.getDeletedItems()
+      ]);
+      savedItems = saved;
+      deletedItems = deleted;
+    } catch {
+      savedItems = [];
+      deletedItems = [];
+    }
+    renderTabs();
+    renderVault();
+    renderTrash();
+  }
+
   async function refreshFromStorage() {
     state = await Store.getSettings();
     renderTheme();
@@ -129,9 +616,68 @@
     }
     renderModelControls();
     renderBibleControls();
+    await refreshSavedItems();
   }
 
   // Event listeners
+  for (const btn of tabButtons) {
+    btn.addEventListener('click', () => {
+      activeTab = btn.dataset.tab === 'saved' ? 'saved' : 'settings';
+      renderTabs();
+      if (activeTab === 'saved') {
+        renderVault();
+      }
+    });
+  }
+
+  for (const btn of vaultFilterBtns) {
+    btn.addEventListener('click', () => {
+      vaultFilter = btn.dataset.vaultFilter || 'all';
+      renderVault();
+    });
+  }
+
+  if (vaultSearch) {
+    vaultSearch.addEventListener('input', () => {
+      vaultQuery = vaultSearch.value;
+      renderVault();
+    });
+  }
+
+  if (vaultTrashBtn) {
+    vaultTrashBtn.addEventListener('click', () => setTrashOpen(true));
+  }
+  if (trashCloseBtn) {
+    trashCloseBtn.addEventListener('click', () => setTrashOpen(false));
+  }
+  if (trashBackdrop) {
+    trashBackdrop.addEventListener('click', () => setTrashOpen(false));
+  }
+  if (trashClearBtn) {
+    trashClearBtn.addEventListener('click', () => {
+      isConfirmingClear = true;
+      renderTrash();
+    });
+  }
+  if (trashConfirmCancel) {
+    trashConfirmCancel.addEventListener('click', () => {
+      isConfirmingClear = false;
+      renderTrash();
+    });
+  }
+  if (trashConfirmYes) {
+    trashConfirmYes.addEventListener('click', async () => {
+      isConfirmingClear = false;
+      await Store.clearDeletedItems();
+      await refreshSavedItems();
+    });
+  }
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && isTrashOpen) {
+      e.preventDefault();
+      setTrashOpen(false);
+    }
+  });
   for (const btn of themeButtons) {
     btn.addEventListener('click', async () => {
       state.theme = btn.dataset.setTheme === 'paper' ? 'paper' : 'slate';
@@ -258,6 +804,8 @@
         changes[Store.KEYS.ACTIVE_BIBLE_ID]
       ) {
         refreshFromStorage();
+      } else if (changes[Store.KEYS.SAVED_ITEMS] || changes[Store.KEYS.TRASH_ITEMS]) {
+        refreshSavedItems();
       }
     });
   } catch {

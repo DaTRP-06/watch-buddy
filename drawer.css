@@ -149,7 +149,7 @@
   gap: 8px;
   min-width: 0;
   height: 32px;
-  max-width: 210px;
+  max-width: 184px;
   padding: 0 10px 0 0;
   border-radius: 9px;
   background: var(--token-highlight-bg);
@@ -1639,4 +1639,845 @@
 
 .wb-settings-status.wb-status-error {
   color: #EF4444;
+}
+
+/* ---------------------------------------------------------------------------
+ * v0.2.0: Bookmark buttons & Universal Saved Vault View (strict px units)
+ * --------------------------------------------------------------------------- */
+.wb-body[hidden],
+.wb-footer[hidden],
+.wb-vault-view[hidden],
+.wb-bookmark-btn[hidden],
+.wb-vault-details[hidden] {
+  display: none;
+}
+
+.wb-bookmark-btn {
+  flex-shrink: 0;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background-color 120ms ease, color 120ms ease, transform 80ms ease;
+}
+
+.wb-bookmark-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.wb-bookmark-btn:active {
+  transform: scale(0.92);
+}
+
+.wb-bookmark-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.wb-bookmark-btn svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+}
+
+.wb-bookmark-btn.wb-saved {
+  color: var(--accent);
+}
+
+.wb-bookmark-btn.wb-saved svg path {
+  fill: currentColor;
+  stroke: currentColor;
+}
+
+.wb-bookmark-btn.wb-saved:hover {
+  background: var(--token-highlight-bg);
+  color: var(--accent-hover);
+}
+
+.wb-line-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wb-line-head .wb-ru-line {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.wb-line-bookmark {
+  margin-top: 2px;
+  width: 24px;
+  height: 24px;
+}
+
+.wb-line-bookmark svg {
+  width: 14px;
+  height: 14px;
+}
+
+.wb-dict-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.wb-focus-bookmark {
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-input);
+}
+
+.wb-focus-bookmark.wb-saved {
+  border-color: var(--accent);
+  background: var(--token-highlight-bg);
+}
+
+.wb-msg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wb-msg-bookmark {
+  width: 20px;
+  height: 20px;
+  margin: -2px -3px -2px 0;
+}
+
+.wb-msg-bookmark svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* Drawer Saved Vault View */
+.wb-vault-view {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-drawer);
+}
+
+.wb-vault-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px 8px;
+}
+
+.wb-vault-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.wb-vault-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+
+.wb-vault-count {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--token-highlight-bg);
+  color: var(--token-highlight-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-vault-controls {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 14px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.wb-vault-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.wb-vault-search-icon {
+  position: absolute;
+  left: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  pointer-events: none;
+}
+
+.wb-vault-search-icon svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+}
+
+.wb-vault-search {
+  width: 100%;
+  margin: 0;
+  padding: 6px 10px 6px 28px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.4;
+  outline: none;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.wb-vault-search:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--token-highlight-bg);
+}
+
+.wb-vault-search::placeholder {
+  color: var(--text-secondary);
+}
+
+.wb-vault-filters {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wb-vault-pill {
+  appearance: none;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 3px 11px;
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.wb-vault-pill:hover {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.wb-vault-pill.wb-active {
+  background: var(--token-highlight-bg);
+  border-color: var(--accent);
+  color: var(--token-highlight-text);
+}
+
+.wb-vault-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+  padding: 10px 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overscroll-behavior: contain;
+}
+
+.wb-vault-list::-webkit-scrollbar {
+  width: 5px;
+}
+
+.wb-vault-list::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.wb-vault-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.wb-vault-list::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 999px;
+}
+
+.wb-vault-list::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
+.wb-vault-empty {
+  padding: 20px 12px;
+  text-align: center;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  background: var(--bg-card);
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+}
+
+.wb-vault-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: var(--shadow-card);
+  transition: border-color 140ms ease;
+  flex-shrink: 0;
+}
+
+.wb-vault-card.wb-expanded {
+  border-color: var(--accent);
+}
+
+.wb-vault-card-summary {
+  appearance: none;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  text-align: left;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.wb-vault-card-summary:hover {
+  background: var(--bg-hover);
+}
+
+.wb-vault-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wb-vault-term-wrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.wb-vault-term {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.wb-vault-pos {
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--token-highlight-bg);
+  color: var(--token-highlight-text);
+  text-transform: lowercase;
+}
+
+.wb-vault-ai-badge {
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  padding: 2px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--accent);
+  letter-spacing: 0.04em;
+}
+
+.wb-vault-chevron {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 2px;
+  transition: transform 150ms ease;
+}
+
+.wb-vault-chevron svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+
+.wb-vault-card.wb-expanded .wb-vault-chevron {
+  transform: rotate(180deg);
+  color: var(--accent);
+}
+
+.wb-vault-preview {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.wb-vault-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 1px;
+}
+
+.wb-vault-source {
+  font-size: 10.5px;
+  font-weight: 500;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  max-width: 220px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wb-vault-time {
+  font-size: 10.5px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.wb-vault-details {
+  padding: 9px 12px 10px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--bg-input);
+}
+
+.wb-vault-form-note {
+  font-size: 11.5px;
+  font-style: italic;
+  color: var(--text-secondary);
+}
+
+.wb-vault-form-note strong {
+  font-style: normal;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.wb-vault-detail-block {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.wb-vault-detail-label {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.wb-vault-def-text p,
+.wb-vault-sentence,
+.wb-vault-translation {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-primary);
+}
+
+.wb-vault-sentence {
+  font-weight: 500;
+}
+
+.wb-vault-translation {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.wb-vault-details .wb-msg-rich {
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.wb-vault-detail-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+.wb-vault-date {
+  font-size: 10.5px;
+  color: var(--text-secondary);
+}
+
+.wb-vault-delete-btn {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-secondary);
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.wb-vault-delete-btn:hover {
+  border-color: #EF4444;
+  background: rgba(239, 68, 68, 0.12);
+  color: #EF4444;
+}
+
+.wb-vault-delete-btn svg {
+  width: 12px;
+  height: 12px;
+  display: block;
+}
+
+/* Recycle Bin button & pop-up modal (strict px units) */
+.wb-vault-trash-count[hidden],
+.wb-trash-backdrop[hidden],
+.wb-trash-modal[hidden],
+.wb-trash-footer[hidden],
+.wb-trash-clear-btn[hidden],
+.wb-trash-confirm[hidden] {
+  display: none;
+}
+
+.wb-vault-trash-btn {
+  margin-left: auto;
+  flex-shrink: 0;
+  appearance: none;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  height: 24px;
+  padding: 0 8px;
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.wb-vault-trash-btn:hover {
+  border-color: #EF4444;
+  background: rgba(239, 68, 68, 0.1);
+  color: #EF4444;
+}
+
+.wb-vault-trash-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.wb-vault-trash-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wb-vault-trash-icon svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+}
+
+.wb-vault-trash-count {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--token-highlight-bg);
+  color: var(--token-highlight-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-trash-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.44);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  z-index: 20;
+}
+
+.wb-root[data-theme="paper"] .wb-trash-backdrop {
+  background: rgba(28, 25, 23, 0.26);
+}
+
+.wb-trash-modal {
+  position: absolute;
+  top: 16px;
+  left: 12px;
+  right: 12px;
+  max-height: calc(100% - 32px);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.36);
+  overflow: hidden;
+  z-index: 21;
+}
+
+.wb-trash-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--bg-chrome);
+  border-bottom: 1px solid var(--border);
+}
+
+.wb-trash-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wb-trash-header-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #EF4444;
+}
+
+.wb-trash-header-icon svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+
+.wb-trash-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.wb-trash-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  overscroll-behavior: contain;
+}
+
+.wb-trash-list::-webkit-scrollbar {
+  width: 5px;
+}
+
+.wb-trash-list::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.wb-trash-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.wb-trash-list::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 999px;
+}
+
+.wb-trash-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg-input);
+  flex-shrink: 0;
+}
+
+.wb-trash-item-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.wb-trash-item-actions {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.wb-trash-restore-btn,
+.wb-trash-perm-btn {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.wb-trash-restore-btn:hover {
+  border-color: var(--accent);
+  background: var(--token-highlight-bg);
+  color: var(--accent);
+}
+
+.wb-trash-perm-btn:hover {
+  border-color: #EF4444;
+  background: rgba(239, 68, 68, 0.12);
+  color: #EF4444;
+}
+
+.wb-trash-restore-btn svg,
+.wb-trash-perm-btn svg {
+  width: 12px;
+  height: 12px;
+  display: block;
+}
+
+.wb-trash-footer {
+  flex-shrink: 0;
+  padding: 9px 12px;
+  background: var(--bg-chrome);
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wb-trash-clear-btn {
+  align-self: flex-end;
+  appearance: none;
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  border-radius: 7px;
+  padding: 5px 11px;
+  background: rgba(239, 68, 68, 0.1);
+  color: #EF4444;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.wb-trash-clear-btn:hover {
+  background: #EF4444;
+  border-color: #EF4444;
+  color: #FFFFFF;
+}
+
+.wb-trash-confirm {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.wb-trash-confirm-msg {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+
+.wb-trash-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.wb-trash-confirm-yes {
+  appearance: none;
+  border: 1px solid #DC2626;
+  border-radius: 7px;
+  padding: 6px 10px;
+  background: #DC2626;
+  color: #FFFFFF;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 120ms ease;
+}
+
+.wb-trash-confirm-yes:hover {
+  opacity: 0.9;
 }

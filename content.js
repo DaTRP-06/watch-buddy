@@ -56,7 +56,12 @@
     reset: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
     close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>',
     send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>',
-    settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>'
+    settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+    bookmark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>',
+    search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>',
+    chevron: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>',
+    restore: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>'
   };
 
   const Store = globalThis.WatchBuddyStorage;
@@ -126,6 +131,17 @@
   let suppressNextClearClick = false;
   const dictCache = new Map(); // word.toLowerCase() -> response
   let dictReqId = 0;
+  let activeDictResult = null;
+
+  // v0.2.0: Universal Saved Vault state (Anki-ready)
+  let savedItemsCache = [];
+  let deletedItemsCache = [];
+  let isVaultOpen = false;
+  let isTrashModalOpen = false;
+  let isConfirmingClearTrash = false;
+  let vaultFilterType = 'all'; // 'all' | 'word' | 'phrase'
+  let vaultSearchQuery = '';
+  const expandedVaultIds = new Set();
 
   // ---------------------------------------------------------------------------
   // Utilities
@@ -259,6 +275,7 @@
           );
         }
       );
+      refreshSavedItemsCache();
     } catch {
       // Restricted iframe context; keep defaults.
     }
@@ -294,6 +311,12 @@
         if (isSettingsOpen) {
           refreshSettingsSheet();
         }
+      }
+      if (
+        (Store?.KEYS?.SAVED_ITEMS && changes[Store.KEYS.SAVED_ITEMS]) ||
+        (Store?.KEYS?.TRASH_ITEMS && changes[Store.KEYS.TRASH_ITEMS])
+      ) {
+        refreshSavedItemsCache();
       }
     });
   } catch {
@@ -1076,6 +1099,7 @@
     refs.enLine.className = 'wb-en-line';
     if (stateClass) refs.enLine.classList.add(stateClass);
     refs.enLine.textContent = text;
+    syncAllBookmarkButtons();
   }
 
   function translateDisplayedLine(text) {
@@ -1177,6 +1201,268 @@
   }
 
   // ---------------------------------------------------------------------------
+  // v0.2.0: Universal Saved Vault & Bookmark Helpers (Anki-ready)
+  // ---------------------------------------------------------------------------
+  function getCurrentSentenceTranslation() {
+    const clean = normalizeSubtitleText(displayedLine?.text || '');
+    if (!clean) return '';
+    return translationCache.get(clean)?.text || '';
+  }
+
+  function getCurrentTimestampLabel() {
+    return refs?.divider?.textContent?.trim() || formatTimestamp(activeVideo?.currentTime);
+  }
+
+  function isSingleWordText(str) {
+    const clean = String(str || '').trim();
+    if (!clean || /\s/.test(clean)) return false;
+    TOKEN_REGEX.lastIndex = 0;
+    const match = TOKEN_REGEX.exec(clean);
+    return Boolean(match && match[0] === clean);
+  }
+
+  function isMultiWordSelection() {
+    return Boolean(selectionRange && selectionRange.start !== selectionRange.end && focusedSpan);
+  }
+
+  function buildWiktionaryCandidate(result) {
+    const primary = result?.entries?.[0];
+    if (!primary) return null;
+    const definitions = Array.isArray(primary.definitions) ? primary.definitions : [];
+    const formattedDefs = definitions
+      .map((d, idx) => `${idx + 1}. ${String(d?.text || '').trim()}`)
+      .filter((line) => line.length > 3)
+      .join('\n');
+
+    return {
+      type: 'word',
+      target: String(result.word || primary.lemma || '').trim(),
+      baseForm: String(primary.lemma || result.word || '').trim(),
+      pos: String(primary.pos || '').trim().toLowerCase(),
+      formNote: primary.formInfo?.formDesc ? String(primary.formInfo.formDesc).trim() : '',
+      definition: formattedDefs,
+      aiNote: '',
+      sentence: displayedLine?.text || '',
+      sentenceTranslation: getCurrentSentenceTranslation(),
+      source: activeBibleName || 'General Russian',
+      timestamp: getCurrentTimestampLabel()
+    };
+  }
+
+  function buildQuickCheckCandidate() {
+    const lineText = String(displayedLine?.text || '').trim();
+    if (!lineText) return null;
+    const target = isMultiWordSelection() ? focusedSpan : lineText;
+    return {
+      type: 'phrase',
+      target,
+      baseForm: '',
+      pos: '',
+      formNote: '',
+      definition: '',
+      aiNote: '',
+      sentence: lineText,
+      sentenceTranslation: getCurrentSentenceTranslation(),
+      source: activeBibleName || 'General Russian',
+      timestamp: getCurrentTimestampLabel()
+    };
+  }
+
+  function buildAssistantReplyCandidate(replyText, meta = {}) {
+    const focus = String(meta.focusSpan || '').trim();
+    const sentence = String(meta.fullLine || '').trim();
+    const cleanSentence = normalizeSubtitleText(sentence);
+    const sentenceTranslation =
+      String(meta.sentenceTranslation || '').trim() ||
+      (cleanSentence ? translationCache.get(cleanSentence)?.text || '' : '');
+    const source = String(meta.source || activeBibleName || 'General Russian').trim();
+    const timestamp = String(meta.timestamp || '').trim();
+
+    let type = 'phrase';
+    let target = '';
+    let baseForm = '';
+    let pos = '';
+    let formNote = '';
+
+    if (focus) {
+      const single = isSingleWordText(focus);
+      type = single ? 'word' : 'phrase';
+      target = focus;
+      if (single) {
+        const cached = dictCache.get(focus.toLowerCase())?.entries?.[0];
+        if (cached) {
+          baseForm = String(cached.lemma || '').trim();
+          pos = String(cached.pos || '').trim().toLowerCase();
+          formNote = cached.formInfo?.formDesc ? String(cached.formInfo.formDesc).trim() : '';
+        }
+      }
+    } else {
+      type = 'phrase';
+      target = sentence || truncate(String(meta.displayQuestion || replyText || ''), 80);
+    }
+
+    return {
+      type,
+      target,
+      baseForm,
+      pos,
+      formNote,
+      definition: '',
+      aiNote: String(replyText || '').trim(),
+      sentence,
+      sentenceTranslation,
+      source,
+      timestamp
+    };
+  }
+
+  function applyBookmarkButtonState(btn, isSaved, saveTitle, removeTitle) {
+    if (!btn) return;
+    const saved = Boolean(isSaved);
+    const label = saved ? removeTitle : saveTitle;
+    btn.classList.toggle('wb-saved', saved);
+    btn.setAttribute('aria-pressed', String(saved));
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+  }
+
+  async function handleBookmarkToggle(event, getCandidate) {
+    if (event) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    if (!Store || typeof getCandidate !== 'function') return;
+    const candidate = getCandidate();
+    if (!candidate || (!candidate.target && !candidate.baseForm)) return;
+    try {
+      await Store.toggleSavedItem(candidate);
+      await refreshSavedItemsCache();
+    } catch {
+      showToast('Could not update saved vault.');
+    }
+  }
+
+  function syncAllBookmarkButtons() {
+    if (!Store || !refs) return;
+
+    // 1. Quick Check card bookmark button
+    if (refs.lineBookmarkBtn) {
+      const hasLine = Boolean(displayedLine?.text);
+      refs.lineBookmarkBtn.hidden = !hasLine;
+      if (hasLine) {
+        const isPhrase = isMultiWordSelection();
+        const cand = buildQuickCheckCandidate();
+        const isSaved = Boolean(cand && Store.findSavedItemMatch(savedItemsCache, cand));
+        applyBookmarkButtonState(
+          refs.lineBookmarkBtn,
+          isSaved,
+          isPhrase ? 'Save highlighted phrase' : 'Save line',
+          isPhrase ? 'Remove saved phrase' : 'Remove saved line'
+        );
+      }
+    }
+
+    // 2. Focus bar bookmark button (shown when multiple words are selected)
+    if (refs.focusBookmarkBtn) {
+      const showFocusSave = isMultiWordSelection();
+      refs.focusBookmarkBtn.hidden = !showFocusSave;
+      if (showFocusSave) {
+        const cand = buildQuickCheckCandidate();
+        const isSaved = Boolean(cand && Store.findSavedItemMatch(savedItemsCache, cand));
+        applyBookmarkButtonState(
+          refs.focusBookmarkBtn,
+          isSaved,
+          'Save focused phrase',
+          'Remove saved phrase'
+        );
+      }
+    }
+
+    // 3. Wiktionary card bookmark button
+    if (refs.dictBookmarkBtn && activeDictResult && refs.dictCard && !refs.dictCard.hidden) {
+      const cand = buildWiktionaryCandidate(activeDictResult);
+      const isSaved = Boolean(cand && Store.findSavedItemMatch(savedItemsCache, cand));
+      applyBookmarkButtonState(
+        refs.dictBookmarkBtn,
+        isSaved,
+        'Save word to vault',
+        'Remove saved word'
+      );
+    }
+
+    // 4. Watch Buddy reply card bookmark buttons
+    if (refs.messages) {
+      const buttons = refs.messages.querySelectorAll('.wb-msg-bookmark');
+      for (const btn of buttons) {
+        if (typeof btn.__wbGetCandidate !== 'function') continue;
+        const cand = btn.__wbGetCandidate();
+        const isSaved = Boolean(cand && Store.findSavedItemMatch(savedItemsCache, cand));
+        applyBookmarkButtonState(
+          btn,
+          isSaved,
+          'Save note to vault',
+          'Remove saved note'
+        );
+      }
+    }
+  }
+
+  async function refreshSavedItemsCache() {
+    if (!Store?.getSavedItems) return;
+    try {
+      const [saved, deleted] = await Promise.all([
+        Store.getSavedItems(),
+        Store.getDeletedItems ? Store.getDeletedItems() : Promise.resolve([])
+      ]);
+      savedItemsCache = saved;
+      deletedItemsCache = deleted;
+    } catch {
+      savedItemsCache = [];
+      deletedItemsCache = [];
+    }
+    syncAllBookmarkButtons();
+    if (refs?.savedBtn) {
+      const count = savedItemsCache.length;
+      refs.savedBtn.title = count > 0 ? `Saved Words & Phrases (${count})` : 'Saved Words & Phrases';
+      refs.savedBtn.setAttribute('aria-label', refs.savedBtn.title);
+    }
+    if (refs?.vaultTrashCount) {
+      const trashCount = deletedItemsCache.length;
+      refs.vaultTrashCount.textContent = String(trashCount);
+      refs.vaultTrashCount.hidden = trashCount === 0;
+    }
+    if (refs?.vaultTrashBtn) {
+      const trashCount = deletedItemsCache.length;
+      refs.vaultTrashBtn.title = trashCount > 0 ? `Recycle Bin (${trashCount})` : 'Recycle Bin';
+      refs.vaultTrashBtn.setAttribute('aria-label', refs.vaultTrashBtn.title);
+    }
+    if (isVaultOpen) {
+      renderDrawerVault();
+    }
+    if (isTrashModalOpen) {
+      renderTrashModal();
+    }
+  }
+
+  function formatSavedDate(ts) {
+    if (!Number.isFinite(ts) || ts <= 0) return '';
+    try {
+      return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    } catch {
+      return '';
+    }
+  }
+
+  function extractPlainPreview(text) {
+    return String(text || '')
+      .replace(/\r\n/g, '\n')
+      .replace(/[*_`>#]/g, '')
+      .replace(/^\s*[-•]\s+/gm, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  // ---------------------------------------------------------------------------
   // Phase 3: Token-Snapping Selection & Dictionary Card
   // ---------------------------------------------------------------------------
   function applyTokenHighlightRange(start, end) {
@@ -1190,6 +1476,10 @@
 
   function hideDictCard() {
     dictReqId += 1;
+    activeDictResult = null;
+    if (refs) {
+      refs.dictBookmarkBtn = null;
+    }
     if (refs?.dictCard) {
       refs.dictCard.hidden = true;
       refs.dictCard.replaceChildren();
@@ -1202,11 +1492,13 @@
     if (!focusedSpan) {
       refs.focusBar.hidden = true;
       refs.focusChipText.textContent = '';
+      syncAllBookmarkButtons();
       return;
     }
     refs.focusChipText.textContent = `Focus: ${truncate(focusedSpan, 44)}`;
     refs.focusChip.title = focusedSpan;
     refs.focusBar.hidden = false;
+    syncAllBookmarkButtons();
   }
 
   function clearTokenSelection() {
@@ -1217,6 +1509,7 @@
     applyTokenHighlightRange(-1, -1);
     setFocusChip('');
     hideDictCard();
+    syncAllBookmarkButtons();
   }
 
   function renderDictLoading(word) {
@@ -1267,6 +1560,7 @@
 
   function renderDictResult(result) {
     if (!refs?.dictCard) return;
+    activeDictResult = result;
     refs.dictCard.hidden = false;
     refs.dictCard.replaceChildren();
 
@@ -1335,6 +1629,17 @@
       entriesWrap.appendChild(entryEl);
     }
 
+    const dictActions = document.createElement('div');
+    dictActions.className = 'wb-dict-actions';
+
+    const dictBookmarkBtn = createIconButton({
+      className: 'wb-bookmark-btn wb-dict-bookmark',
+      icon: ICONS.bookmark,
+      title: 'Save word to vault',
+      onClick: (e) => handleBookmarkToggle(e, () => buildWiktionaryCandidate(result))
+    });
+    refs.dictBookmarkBtn = dictBookmarkBtn;
+
     const closeBtn = createIconButton({
       className: 'wb-dict-close',
       icon: ICONS.close,
@@ -1342,8 +1647,10 @@
       onClick: hideDictCard
     });
 
-    top.append(entriesWrap, closeBtn);
+    dictActions.append(dictBookmarkBtn, closeBtn);
+    top.append(entriesWrap, dictActions);
     refs.dictCard.appendChild(top);
+    syncAllBookmarkButtons();
 
     const footer = document.createElement('div');
     footer.className = 'wb-dict-footer';
@@ -1505,6 +1812,7 @@
       translationReqId += 1;
       setTranslationDisplay('');
       updateMetaAndBufferUI();
+      syncAllBookmarkButtons();
       return;
     }
 
@@ -1519,6 +1827,7 @@
     }
     translateDisplayedLine(nextText);
     updateMetaAndBufferUI();
+    syncAllBookmarkButtons();
   }
 
   function refreshOpenCardFromBuffer(video = activeVideo) {
@@ -1750,6 +2059,14 @@
     const actions = document.createElement('div');
     actions.className = 'wb-header-actions';
 
+    const savedBtn = createIconButton({
+      className: 'wb-icon-btn',
+      icon: ICONS.bookmark,
+      title: 'Saved Words & Phrases',
+      onClick: () => setVaultOpen(!isVaultOpen)
+    });
+    savedBtn.setAttribute('aria-pressed', 'false');
+
     const settingsBtn = createIconButton({
       className: 'wb-icon-btn',
       icon: ICONS.settings,
@@ -1778,7 +2095,7 @@
       onClick: () => closeDrawer()
     });
 
-    actions.append(settingsBtn, wrapBtn, resetBtn, closeBtn);
+    actions.append(savedBtn, settingsBtn, wrapBtn, resetBtn, closeBtn);
     header.append(contextWrap, actions);
 
     // Content wrap below the pinned header (anchors the pull-down Settings sheet)
@@ -1794,7 +2111,7 @@
       if (
         target instanceof Element &&
         target.closest(
-          '.wb-token, .wb-dict-card, .wb-meta-btn, .wb-manual-box, .wb-buffer-panel, .wb-msg'
+          '.wb-token, .wb-dict-card, .wb-meta-btn, .wb-manual-box, .wb-buffer-panel, .wb-msg, .wb-bookmark-btn'
         )
       ) {
         return;
@@ -1812,10 +2129,24 @@
     lineCard.className = 'wb-line-card';
     lineCard.setAttribute('aria-label', 'Current subtitle line');
 
+    const lineHead = document.createElement('div');
+    lineHead.className = 'wb-line-head';
+
     const ruLine = document.createElement('p');
     ruLine.className = 'wb-ru-line wb-empty';
     ruLine.lang = 'ru';
     ruLine.textContent = NO_TRACK_MESSAGE;
+
+    const lineBookmarkBtn = createIconButton({
+      className: 'wb-bookmark-btn wb-line-bookmark',
+      icon: ICONS.bookmark,
+      title: 'Save line',
+      onClick: (e) => handleBookmarkToggle(e, buildQuickCheckCandidate)
+    });
+    lineBookmarkBtn.hidden = true;
+    lineBookmarkBtn.setAttribute('aria-pressed', 'false');
+
+    lineHead.append(ruLine, lineBookmarkBtn);
 
     const enLine = document.createElement('p');
     enLine.className = 'wb-en-line';
@@ -1897,7 +2228,7 @@
     bufferPanel.hidden = true;
     bufferPanel.setAttribute('aria-label', 'Recent captured subtitles');
 
-    lineCard.append(ruLine, enLine, dictCard, cardMeta, manualBox, bufferPanel);
+    lineCard.append(lineHead, enLine, dictCard, cardMeta, manualBox, bufferPanel);
 
     const messages = document.createElement('div');
     messages.className = 'wb-messages';
@@ -1930,8 +2261,17 @@
       }
     });
 
+    const focusBookmarkBtn = createIconButton({
+      className: 'wb-bookmark-btn wb-focus-bookmark',
+      icon: ICONS.bookmark,
+      title: 'Save focused phrase',
+      onClick: (e) => handleBookmarkToggle(e, buildQuickCheckCandidate)
+    });
+    focusBookmarkBtn.hidden = true;
+    focusBookmarkBtn.setAttribute('aria-pressed', 'false');
+
     focusChip.append(focusChipText, focusChipClear);
-    focusBar.appendChild(focusChip);
+    focusBar.append(focusChip, focusBookmarkBtn);
 
     const inputRow = document.createElement('div');
     inputRow.className = 'wb-input-row';
@@ -2178,7 +2518,192 @@
     bibleSection.append(bibleLabelRow, bibleSelect, bibleBtnRow, bibleEditor, bibleStatus);
     settingsSheet.append(themeSection, apiSection, modelSection, bibleSection);
 
-    contentWrap.append(body, footer, settingsBackdrop, settingsSheet);
+    // v0.2.0: Universal Saved Vault View (toggled via header Bookmark icon)
+    const vaultView = document.createElement('div');
+    vaultView.className = 'wb-vault-view';
+    vaultView.hidden = true;
+    vaultView.setAttribute('role', 'region');
+    vaultView.setAttribute('aria-label', 'Saved words and phrases vault');
+
+    const vaultHeader = document.createElement('div');
+    vaultHeader.className = 'wb-vault-header';
+    const vaultTitleRow = document.createElement('div');
+    vaultTitleRow.className = 'wb-vault-title-row';
+    const vaultTitle = document.createElement('h2');
+    vaultTitle.className = 'wb-vault-title';
+    vaultTitle.textContent = 'Saved Vault';
+    const vaultCount = document.createElement('span');
+    vaultCount.className = 'wb-vault-count';
+    vaultCount.textContent = '0';
+    vaultTitleRow.append(vaultTitle, vaultCount);
+    const vaultBackBtn = createIconButton({
+      className: 'wb-icon-btn',
+      icon: ICONS.close,
+      title: 'Back to study view',
+      onClick: () => setVaultOpen(false)
+    });
+    vaultHeader.append(vaultTitleRow, vaultBackBtn);
+
+    const vaultControls = document.createElement('div');
+    vaultControls.className = 'wb-vault-controls';
+
+    const vaultSearchWrap = document.createElement('div');
+    vaultSearchWrap.className = 'wb-vault-search-wrap';
+    const vaultSearchIcon = document.createElement('span');
+    vaultSearchIcon.className = 'wb-vault-search-icon';
+    vaultSearchIcon.innerHTML = ICONS.search;
+    const vaultSearchInput = document.createElement('input');
+    vaultSearchInput.type = 'search';
+    vaultSearchInput.className = 'wb-vault-search';
+    vaultSearchInput.placeholder = 'Search words, meanings, shows…';
+    vaultSearchInput.setAttribute('aria-label', 'Search saved items');
+    vaultSearchInput.addEventListener('input', () => {
+      vaultSearchQuery = vaultSearchInput.value;
+      renderDrawerVault();
+    });
+    vaultSearchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && vaultSearchInput.value) {
+        e.preventDefault();
+        e.stopPropagation();
+        vaultSearchInput.value = '';
+        vaultSearchQuery = '';
+        renderDrawerVault();
+      }
+    });
+    vaultSearchWrap.append(vaultSearchIcon, vaultSearchInput);
+
+    const vaultFilters = document.createElement('div');
+    vaultFilters.className = 'wb-vault-filters';
+    vaultFilters.setAttribute('role', 'tablist');
+    vaultFilters.setAttribute('aria-label', 'Filter saved items');
+    const vaultFilterBtns = {};
+    const filterDefs = [
+      { id: 'all', label: 'All' },
+      { id: 'word', label: 'Words' },
+      { id: 'phrase', label: 'Phrases' }
+    ];
+    for (const def of filterDefs) {
+      const pill = document.createElement('button');
+      pill.type = 'button';
+      pill.className = 'wb-vault-pill';
+      pill.dataset.filterType = def.id;
+      pill.setAttribute('role', 'tab');
+      pill.textContent = def.label;
+      pill.addEventListener('click', () => {
+        vaultFilterType = def.id;
+        renderDrawerVault();
+      });
+      vaultFilterBtns[def.id] = pill;
+      vaultFilters.appendChild(pill);
+    }
+
+    const vaultTrashBtn = document.createElement('button');
+    vaultTrashBtn.type = 'button';
+    vaultTrashBtn.className = 'wb-vault-trash-btn';
+    vaultTrashBtn.title = 'Recycle Bin';
+    vaultTrashBtn.setAttribute('aria-label', 'Recycle Bin');
+    vaultTrashBtn.setAttribute('aria-haspopup', 'dialog');
+    const vaultTrashIcon = document.createElement('span');
+    vaultTrashIcon.className = 'wb-vault-trash-icon';
+    vaultTrashIcon.innerHTML = ICONS.trash;
+    const vaultTrashCount = document.createElement('span');
+    vaultTrashCount.className = 'wb-vault-trash-count';
+    vaultTrashCount.hidden = true;
+    vaultTrashCount.textContent = '0';
+    vaultTrashBtn.append(vaultTrashIcon, vaultTrashCount);
+    vaultTrashBtn.addEventListener('click', () => setTrashModalOpen(true));
+    vaultFilters.appendChild(vaultTrashBtn);
+
+    vaultControls.append(vaultSearchWrap, vaultFilters);
+
+    const vaultList = document.createElement('div');
+    vaultList.className = 'wb-vault-list';
+
+    // Recycle Bin pop-up modal inside the Saved Vault view
+    const trashBackdrop = document.createElement('div');
+    trashBackdrop.className = 'wb-trash-backdrop';
+    trashBackdrop.hidden = true;
+    trashBackdrop.addEventListener('click', () => setTrashModalOpen(false));
+
+    const trashModal = document.createElement('div');
+    trashModal.className = 'wb-trash-modal';
+    trashModal.hidden = true;
+    trashModal.setAttribute('role', 'dialog');
+    trashModal.setAttribute('aria-modal', 'true');
+    trashModal.setAttribute('aria-label', 'Recycle Bin');
+
+    const trashHeader = document.createElement('div');
+    trashHeader.className = 'wb-trash-header';
+    const trashTitleRow = document.createElement('div');
+    trashTitleRow.className = 'wb-trash-title-row';
+    const trashHeaderIcon = document.createElement('span');
+    trashHeaderIcon.className = 'wb-trash-header-icon';
+    trashHeaderIcon.innerHTML = ICONS.trash;
+    const trashTitle = document.createElement('h3');
+    trashTitle.className = 'wb-trash-title';
+    trashTitle.textContent = 'Recycle Bin';
+    const trashModalCount = document.createElement('span');
+    trashModalCount.className = 'wb-vault-count';
+    trashModalCount.textContent = '0';
+    trashTitleRow.append(trashHeaderIcon, trashTitle, trashModalCount);
+    const trashCloseBtn = createIconButton({
+      className: 'wb-icon-btn',
+      icon: ICONS.close,
+      title: 'Close Recycle Bin',
+      onClick: () => setTrashModalOpen(false)
+    });
+    trashHeader.append(trashTitleRow, trashCloseBtn);
+
+    const trashList = document.createElement('div');
+    trashList.className = 'wb-trash-list';
+
+    const trashFooter = document.createElement('div');
+    trashFooter.className = 'wb-trash-footer';
+    trashFooter.hidden = true;
+
+    const trashClearBtn = document.createElement('button');
+    trashClearBtn.type = 'button';
+    trashClearBtn.className = 'wb-trash-clear-btn';
+    trashClearBtn.textContent = 'Clear Bin';
+    trashClearBtn.addEventListener('click', () => {
+      isConfirmingClearTrash = true;
+      renderTrashModal();
+    });
+
+    const trashConfirm = document.createElement('div');
+    trashConfirm.className = 'wb-trash-confirm';
+    trashConfirm.hidden = true;
+    const trashConfirmMsg = document.createElement('p');
+    trashConfirmMsg.className = 'wb-trash-confirm-msg';
+    const trashConfirmActions = document.createElement('div');
+    trashConfirmActions.className = 'wb-trash-confirm-actions';
+    const trashConfirmCancel = document.createElement('button');
+    trashConfirmCancel.type = 'button';
+    trashConfirmCancel.className = 'wb-settings-btn';
+    trashConfirmCancel.textContent = 'Cancel';
+    trashConfirmCancel.addEventListener('click', () => {
+      isConfirmingClearTrash = false;
+      renderTrashModal();
+    });
+    const trashConfirmYes = document.createElement('button');
+    trashConfirmYes.type = 'button';
+    trashConfirmYes.className = 'wb-trash-confirm-yes';
+    trashConfirmYes.textContent = 'Yes, Clear';
+    trashConfirmYes.addEventListener('click', async () => {
+      isConfirmingClearTrash = false;
+      await Store?.clearDeletedItems?.();
+      await refreshSavedItemsCache();
+      showToast('Recycle bin cleared.');
+    });
+    trashConfirmActions.append(trashConfirmCancel, trashConfirmYes);
+    trashConfirm.append(trashConfirmMsg, trashConfirmActions);
+
+    trashFooter.append(trashClearBtn, trashConfirm);
+    trashModal.append(trashHeader, trashList, trashFooter);
+
+    vaultView.append(vaultHeader, vaultControls, vaultList, trashBackdrop, trashModal);
+
+    contentWrap.append(body, footer, vaultView, settingsBackdrop, settingsSheet);
 
     // Toast notification
     const toast = document.createElement('div');
@@ -2197,9 +2722,25 @@
       badgeText,
       contextMenu,
       contextList,
+      savedBtn,
       settingsBtn,
       settingsBackdrop,
       settingsSheet,
+      vaultView,
+      vaultCount,
+      vaultSearchInput,
+      vaultFilterBtns,
+      vaultTrashBtn,
+      vaultTrashCount,
+      vaultList,
+      trashBackdrop,
+      trashModal,
+      trashModalCount,
+      trashList,
+      trashFooter,
+      trashClearBtn,
+      trashConfirm,
+      trashConfirmMsg,
       themeButtons,
       apiKeyInput,
       apiKeyStatus,
@@ -2215,13 +2756,17 @@
       bibleStatus,
       wrapBtn,
       body,
+      footer,
       divider,
       ruLine,
+      lineBookmarkBtn,
       enLine,
       dictCard,
+      dictBookmarkBtn: null,
       focusBar,
       focusChip,
       focusChipText,
+      focusBookmarkBtn,
       metaInfo,
       recentBtn,
       manualToggleBtn,
@@ -2236,6 +2781,371 @@
 
     applyTheme(currentTheme, false);
     applyBadgeName(activeBibleName);
+    syncAllBookmarkButtons();
+  }
+
+  // ---------------------------------------------------------------------------
+  // v0.2.0: Drawer Saved Vault View
+  // ---------------------------------------------------------------------------
+  function setTrashModalOpen(open) {
+    isTrashModalOpen = Boolean(open);
+    isConfirmingClearTrash = false;
+    if (!refs?.trashModal || !refs?.trashBackdrop) return;
+    refs.trashBackdrop.hidden = !isTrashModalOpen;
+    refs.trashModal.hidden = !isTrashModalOpen;
+    if (isTrashModalOpen) {
+      renderTrashModal();
+    }
+  }
+
+  function renderTrashModal() {
+    if (!refs?.trashList) return;
+    const count = deletedItemsCache.length;
+    if (refs.trashModalCount) {
+      refs.trashModalCount.textContent = String(count);
+    }
+
+    refs.trashList.replaceChildren();
+    if (count === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'wb-vault-empty';
+      empty.textContent = 'Recycle bin is empty.';
+      refs.trashList.appendChild(empty);
+      if (refs.trashFooter) refs.trashFooter.hidden = true;
+      isConfirmingClearTrash = false;
+      return;
+    }
+
+    for (const item of deletedItemsCache) {
+      const row = document.createElement('article');
+      row.className = 'wb-trash-item';
+
+      const info = document.createElement('div');
+      info.className = 'wb-trash-item-info';
+
+      const termWrap = document.createElement('div');
+      termWrap.className = 'wb-vault-term-wrap';
+
+      const term = document.createElement('span');
+      term.className = 'wb-vault-term';
+      term.lang = 'ru';
+      term.textContent = item.baseForm || item.target;
+      termWrap.appendChild(term);
+
+      const posPill = document.createElement('span');
+      posPill.className = 'wb-vault-pos';
+      posPill.textContent = item.pos || item.type;
+      termWrap.appendChild(posPill);
+
+      if (item.aiNote) {
+        const aiBadge = document.createElement('span');
+        aiBadge.className = 'wb-vault-ai-badge';
+        aiBadge.textContent = 'AI';
+        termWrap.appendChild(aiBadge);
+      }
+
+      info.appendChild(termWrap);
+
+      const previewText =
+        (item.definition ? item.definition.split('\n')[0] : '') ||
+        (item.aiNote ? extractPlainPreview(item.aiNote) : '') ||
+        item.sentenceTranslation ||
+        '';
+      if (previewText) {
+        const preview = document.createElement('p');
+        preview.className = 'wb-vault-preview';
+        preview.textContent = previewText;
+        info.appendChild(preview);
+      }
+
+      const meta = document.createElement('div');
+      meta.className = 'wb-vault-meta';
+      const sourceTag = document.createElement('span');
+      sourceTag.className = 'wb-vault-source';
+      sourceTag.textContent = item.source || 'General Russian';
+      meta.appendChild(sourceTag);
+      const deletedLabel = formatSavedDate(item.deletedAt);
+      if (deletedLabel) {
+        const dateTag = document.createElement('span');
+        dateTag.className = 'wb-vault-time';
+        dateTag.textContent = `Deleted ${deletedLabel}`;
+        meta.appendChild(dateTag);
+      }
+      info.appendChild(meta);
+
+      const actions = document.createElement('div');
+      actions.className = 'wb-trash-item-actions';
+
+      const restoreBtn = createIconButton({
+        className: 'wb-trash-restore-btn',
+        icon: ICONS.restore,
+        title: 'Restore to Saved Vault',
+        onClick: async (e) => {
+          e.stopPropagation();
+          await Store?.restoreDeletedItem?.(item.id);
+          await refreshSavedItemsCache();
+          showToast('Restored to Saved Vault.');
+        }
+      });
+
+      const permBtn = createIconButton({
+        className: 'wb-trash-perm-btn',
+        icon: ICONS.close,
+        title: 'Delete permanently',
+        onClick: async (e) => {
+          e.stopPropagation();
+          await Store?.permanentlyDeleteItem?.(item.id);
+          await refreshSavedItemsCache();
+        }
+      });
+
+      actions.append(restoreBtn, permBtn);
+      row.append(info, actions);
+      refs.trashList.appendChild(row);
+    }
+
+    if (refs.trashFooter) {
+      refs.trashFooter.hidden = false;
+    }
+    if (refs.trashClearBtn) {
+      refs.trashClearBtn.hidden = isConfirmingClearTrash;
+    }
+    if (refs.trashConfirm) {
+      refs.trashConfirm.hidden = !isConfirmingClearTrash;
+    }
+    if (refs.trashConfirmMsg && isConfirmingClearTrash) {
+      const noun = count === 1 ? 'deleted item' : 'deleted items';
+      refs.trashConfirmMsg.textContent = `Permanently clear ${count} ${noun}? This cannot be undone.`;
+    }
+  }
+
+  function setVaultOpen(open) {
+    isVaultOpen = Boolean(open);
+    if (!refs?.vaultView || !refs?.savedBtn) return;
+    if (isVaultOpen) {
+      setContextMenuOpen(false);
+      setSettingsOpen(false);
+    } else {
+      setTrashModalOpen(false);
+    }
+    refs.savedBtn.classList.toggle('wb-active', isVaultOpen);
+    refs.savedBtn.setAttribute('aria-pressed', String(isVaultOpen));
+    refs.vaultView.hidden = !isVaultOpen;
+    if (refs.body) refs.body.hidden = isVaultOpen;
+    if (refs.footer) refs.footer.hidden = isVaultOpen;
+    if (isVaultOpen) {
+      refreshSavedItemsCache();
+      renderDrawerVault();
+    } else if (isOpen) {
+      syncAllBookmarkButtons();
+      focusInput();
+    }
+  }
+
+  function renderDrawerVault() {
+    if (!refs?.vaultList || !Store?.filterSavedItems) return;
+
+    const total = savedItemsCache.length;
+    const filtered = Store.filterSavedItems(savedItemsCache, {
+      filterType: vaultFilterType,
+      query: vaultSearchQuery
+    });
+
+    if (refs.vaultCount) {
+      refs.vaultCount.textContent =
+        filtered.length === total ? String(total) : `${filtered.length}/${total}`;
+    }
+
+    if (refs.vaultFilterBtns) {
+      for (const [id, btn] of Object.entries(refs.vaultFilterBtns)) {
+        const active = id === vaultFilterType;
+        btn.classList.toggle('wb-active', active);
+        btn.setAttribute('aria-selected', String(active));
+      }
+    }
+
+    refs.vaultList.replaceChildren();
+
+    if (filtered.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'wb-vault-empty';
+      empty.textContent =
+        total === 0
+          ? 'No saved words or phrases yet. Click the bookmark icon on any word card, line, or Watch Buddy note.'
+          : 'No saved items match your current filter.';
+      refs.vaultList.appendChild(empty);
+      return;
+    }
+
+    for (const item of filtered) {
+      const isExpanded = expandedVaultIds.has(item.id);
+      const card = document.createElement('article');
+      card.className = isExpanded ? 'wb-vault-card wb-expanded' : 'wb-vault-card';
+
+      const summary = document.createElement('button');
+      summary.type = 'button';
+      summary.className = 'wb-vault-card-summary';
+      summary.setAttribute('aria-expanded', String(isExpanded));
+      summary.addEventListener('click', () => {
+        if (expandedVaultIds.has(item.id)) {
+          expandedVaultIds.delete(item.id);
+        } else {
+          expandedVaultIds.add(item.id);
+        }
+        renderDrawerVault();
+      });
+
+      const topRow = document.createElement('div');
+      topRow.className = 'wb-vault-card-top';
+
+      const termWrap = document.createElement('div');
+      termWrap.className = 'wb-vault-term-wrap';
+
+      const term = document.createElement('span');
+      term.className = 'wb-vault-term';
+      term.lang = 'ru';
+      term.textContent = item.baseForm || item.target;
+      termWrap.appendChild(term);
+
+      const posPill = document.createElement('span');
+      posPill.className = 'wb-vault-pos';
+      posPill.textContent = item.pos || item.type;
+      termWrap.appendChild(posPill);
+
+      if (item.aiNote) {
+        const aiBadge = document.createElement('span');
+        aiBadge.className = 'wb-vault-ai-badge';
+        aiBadge.textContent = 'AI';
+        termWrap.appendChild(aiBadge);
+      }
+
+      const chevron = document.createElement('span');
+      chevron.className = 'wb-vault-chevron';
+      chevron.innerHTML = ICONS.chevron;
+
+      topRow.append(termWrap, chevron);
+      summary.appendChild(topRow);
+
+      const previewText =
+        (item.definition ? item.definition.split('\n')[0] : '') ||
+        (item.aiNote ? extractPlainPreview(item.aiNote) : '') ||
+        item.sentenceTranslation ||
+        '';
+      if (previewText) {
+        const preview = document.createElement('p');
+        preview.className = 'wb-vault-preview';
+        preview.textContent = previewText;
+        summary.appendChild(preview);
+      }
+
+      const metaRow = document.createElement('div');
+      metaRow.className = 'wb-vault-meta';
+      const sourceTag = document.createElement('span');
+      sourceTag.className = 'wb-vault-source';
+      sourceTag.textContent = item.source || 'General Russian';
+      metaRow.appendChild(sourceTag);
+      if (item.timestamp) {
+        const tsTag = document.createElement('span');
+        tsTag.className = 'wb-vault-time';
+        tsTag.textContent = item.timestamp;
+        metaRow.appendChild(tsTag);
+      }
+      summary.appendChild(metaRow);
+
+      const details = document.createElement('div');
+      details.className = 'wb-vault-details';
+      details.hidden = !isExpanded;
+
+      if (item.formNote) {
+        const formEl = document.createElement('div');
+        formEl.className = 'wb-vault-form-note';
+        formEl.appendChild(document.createTextNode(`Form here: ${item.formNote}`));
+        if (item.target && item.baseForm && item.target !== item.baseForm) {
+          formEl.appendChild(document.createTextNode(' ('));
+          const strong = document.createElement('strong');
+          strong.lang = 'ru';
+          strong.textContent = item.target;
+          formEl.appendChild(strong);
+          formEl.appendChild(document.createTextNode(')'));
+        }
+        details.appendChild(formEl);
+      }
+
+      if (item.definition) {
+        const defBlock = document.createElement('div');
+        defBlock.className = 'wb-vault-detail-block';
+        const defLabel = document.createElement('div');
+        defLabel.className = 'wb-vault-detail-label';
+        defLabel.textContent = 'Definition';
+        const defText = document.createElement('div');
+        defText.className = 'wb-vault-def-text';
+        for (const line of item.definition.split('\n')) {
+          const p = document.createElement('p');
+          p.textContent = line;
+          defText.appendChild(p);
+        }
+        defBlock.append(defLabel, defText);
+        details.appendChild(defBlock);
+      }
+
+      if (item.sentence || item.sentenceTranslation) {
+        const ctxBlock = document.createElement('div');
+        ctxBlock.className = 'wb-vault-detail-block';
+        const ctxLabel = document.createElement('div');
+        ctxLabel.className = 'wb-vault-detail-label';
+        ctxLabel.textContent = 'Original line';
+        ctxBlock.appendChild(ctxLabel);
+        if (item.sentence) {
+          const ru = document.createElement('p');
+          ru.className = 'wb-vault-sentence';
+          ru.lang = 'ru';
+          ru.textContent = item.sentence;
+          ctxBlock.appendChild(ru);
+        }
+        if (item.sentenceTranslation) {
+          const en = document.createElement('p');
+          en.className = 'wb-vault-translation';
+          en.textContent = item.sentenceTranslation;
+          ctxBlock.appendChild(en);
+        }
+        details.appendChild(ctxBlock);
+      }
+
+      if (item.aiNote) {
+        const aiBlock = document.createElement('div');
+        aiBlock.className = 'wb-vault-detail-block';
+        const aiLabel = document.createElement('div');
+        aiLabel.className = 'wb-vault-detail-label';
+        aiLabel.textContent = 'Watch Buddy note';
+        aiBlock.append(aiLabel, renderMarkdownContainer(item.aiNote));
+        details.appendChild(aiBlock);
+      }
+
+      const detailFooter = document.createElement('div');
+      detailFooter.className = 'wb-vault-detail-footer';
+      const savedDate = document.createElement('span');
+      savedDate.className = 'wb-vault-date';
+      savedDate.textContent = formatSavedDate(item.savedAt);
+
+      const deleteBtn = createIconButton({
+        className: 'wb-vault-delete-btn',
+        icon: ICONS.close,
+        title: 'Move to Recycle Bin',
+        onClick: async (e) => {
+          e.stopPropagation();
+          expandedVaultIds.delete(item.id);
+          await Store.removeSavedItem(item.id);
+          await refreshSavedItemsCache();
+          showToast('Moved to Recycle Bin.');
+        }
+      });
+
+      detailFooter.append(savedDate, deleteBtn);
+      details.appendChild(detailFooter);
+
+      card.append(summary, details);
+      refs.vaultList.appendChild(card);
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -2551,13 +3461,13 @@
   }
 
   function focusInput() {
-    if (!refs?.input || !isOpen || isSettingsOpen) return;
+    if (!refs?.input || !isOpen || isSettingsOpen || isVaultOpen) return;
     requestAnimationFrame(() => {
-      if (!isOpen || isManualOpen || isSettingsOpen) return;
+      if (!isOpen || isManualOpen || isSettingsOpen || isVaultOpen) return;
       refs.input.focus({ preventScroll: true });
     });
     setTimeout(() => {
-      if (!isOpen || isManualOpen || isSettingsOpen) return;
+      if (!isOpen || isManualOpen || isSettingsOpen || isVaultOpen) return;
       refs.input.focus({ preventScroll: true });
     }, 60);
   }
@@ -2657,7 +3567,27 @@
     roleLabel.className = 'wb-msg-role';
     roleLabel.textContent =
       role === 'user' ? 'You' : role === 'error' ? 'Watch Buddy · Error' : 'Watch Buddy';
-    item.appendChild(roleLabel);
+
+    if (role === 'assistant') {
+      const head = document.createElement('div');
+      head.className = 'wb-msg-head';
+
+      const msgBookmarkBtn = createIconButton({
+        className: 'wb-bookmark-btn wb-msg-bookmark',
+        icon: ICONS.bookmark,
+        title: 'Save note to vault',
+        onClick: (e) => handleBookmarkToggle(e, msgBookmarkBtn.__wbGetCandidate)
+      });
+      msgBookmarkBtn.__wbGetCandidate = () => buildAssistantReplyCandidate(text, options);
+      const cand = msgBookmarkBtn.__wbGetCandidate();
+      const isSaved = Boolean(cand && Store?.findSavedItemMatch?.(savedItemsCache, cand));
+      applyBookmarkButtonState(msgBookmarkBtn, isSaved, 'Save note to vault', 'Remove saved note');
+
+      head.append(roleLabel, msgBookmarkBtn);
+      item.appendChild(head);
+    } else {
+      item.appendChild(roleLabel);
+    }
 
     if (role === 'user' && options.focusSpan) {
       const focusTag = document.createElement('span');
@@ -2732,13 +3662,33 @@
           if (location.href !== currentUrl || !refs?.messages) return;
           const turns = Array.isArray(response.turns) ? response.turns : [];
           if (turns.length === 0 || refs.messages.childElementCount > 0) return;
+          let lastUserTurn = null;
           for (const turn of turns) {
             if (turn.role === 'user') {
+              lastUserTurn = turn;
               appendMessage('user', turn.displayQuestion || turn.text, {
                 focusSpan: turn.focusedSpan || ''
               });
             } else if (turn.role === 'model') {
-              appendMessage('assistant', turn.text);
+              let fallbackLine = '';
+              if (!turn.fullLine && !lastUserTurn?.fullLine && typeof lastUserTurn?.text === 'string') {
+                const match = lastUserTurn.text.match(/\|\s*Subtitle:\s*([^|]+)/);
+                if (match) {
+                  const candidate = match[1].trim();
+                  if (candidate && candidate !== '(no text track)') {
+                    fallbackLine = candidate;
+                  }
+                }
+              }
+              appendMessage('assistant', turn.text, {
+                focusSpan: lastUserTurn?.focusedSpan || '',
+                fullLine: turn.fullLine || lastUserTurn?.fullLine || fallbackLine,
+                sentenceTranslation:
+                  turn.sentenceTranslation || lastUserTurn?.sentenceTranslation || '',
+                source: turn.source || lastUserTurn?.source || '',
+                timestamp: turn.timestamp || lastUserTurn?.timestamp || '',
+                displayQuestion: lastUserTurn?.displayQuestion || ''
+              });
             }
           }
           scrollToBottom();
@@ -2763,6 +3713,8 @@
 
     const sentFocus = focusedSpan;
     const sentFullLine = displayedLine?.text || '';
+    const sentTranslation = getCurrentSentenceTranslation();
+    const sentSource = activeBibleName || 'General Russian';
     const sentTimestamp = refs?.divider?.textContent || formatTimestamp(activeVideo?.currentTime);
     const recentSubtitles = getSerializedRecentSubtitles();
 
@@ -2781,6 +3733,7 @@
           tabUrl: location.href,
           timestamp: sentTimestamp,
           fullLine: sentFullLine,
+          sentenceTranslation: sentTranslation,
           focusedSpan: sentFocus,
           recentSubtitles,
           question: text
@@ -2798,7 +3751,14 @@
             appendMessage('error', response?.error || 'Buddy request failed.');
             return;
           }
-          appendMessage('assistant', response.reply);
+          appendMessage('assistant', response.reply, {
+            focusSpan: sentFocus,
+            fullLine: sentFullLine,
+            sentenceTranslation: sentTranslation,
+            source: sentSource,
+            timestamp: sentTimestamp,
+            displayQuestion: text
+          });
         }
       );
     } catch {
@@ -2879,6 +3839,7 @@
 
     ensureDrawerBuilt();
     refreshActiveBibleBadge();
+    refreshSavedItemsCache();
     isOpen = true;
     manualOverride = false;
     isManualOpen = false;
@@ -2956,6 +3917,7 @@
     refs?.root?.classList.remove('wb-intro-condensed');
     setContextMenuOpen(false);
     setSettingsOpen(false);
+    setVaultOpen(false);
     translationReqId += 1;
     clearTokenSelection();
     refs?.manualBox && (refs.manualBox.hidden = true);
@@ -3019,7 +3981,7 @@
       return;
     }
 
-    // Escape: close context menu, Settings sheet, or manual edit box first before closing drawer
+    // Escape: close context menu, Settings sheet, Recycle Bin, Saved Vault, or manual edit box first before closing drawer
     if (e.key === 'Escape' && !e.repeat && isOpen) {
       e.preventDefault();
       e.stopPropagation();
@@ -3030,6 +3992,14 @@
       }
       if (isSettingsOpen) {
         setSettingsOpen(false);
+        return;
+      }
+      if (isTrashModalOpen) {
+        setTrashModalOpen(false);
+        return;
+      }
+      if (isVaultOpen) {
+        setVaultOpen(false);
         return;
       }
       if (isManualOpen) {

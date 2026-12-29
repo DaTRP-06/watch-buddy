@@ -510,6 +510,8 @@ async function handleGeminiAsk(message, sender) {
 
   const timestamp = String(message.timestamp || '00:00').trim();
   const fullLine = String(message.fullLine || '').trim();
+  const sentenceTranslation = String(message.sentenceTranslation || '').trim();
+  const sourceName = activeBible ? activeBible.name : 'General Russian';
   const focusedSpan = String(message.focusedSpan || '').trim();
   const question = String(message.question || '').trim();
 
@@ -570,11 +572,17 @@ async function handleGeminiAsk(message, sender) {
       text: compactUserHistoryText,
       displayQuestion: question,
       focusedSpan: focusedSpan || undefined,
+      fullLine: fullLine || undefined,
+      sentenceTranslation: sentenceTranslation || undefined,
+      source: sourceName,
       timestamp
     },
     {
       role: 'model',
       text: reply,
+      fullLine: fullLine || undefined,
+      sentenceTranslation: sentenceTranslation || undefined,
+      source: sourceName,
       timestamp
     }
   ]);

@@ -6,6 +6,7 @@
   const CUSTOM_MODEL_SENTINEL = '__custom__';
   const MAX_EPISODE_SESSIONS = 20;
   const MAX_SESSION_TURNS = 40; // 20 user + model Q&A pairs
+  const MAX_TRASH_ITEMS = 100;
 
   const KEYS = {
     THEME: 'wb_theme',
@@ -14,7 +15,9 @@
     GEMINI_CUSTOM_MODEL: 'wb_gemini_custom_model',
     SHOW_BIBLES: 'wb_show_bibles',
     ACTIVE_BIBLE_ID: 'wb_active_bible_id',
-    EPISODE_SESSIONS: 'wb_episode_sessions'
+    EPISODE_SESSIONS: 'wb_episode_sessions',
+    SAVED_ITEMS: 'savedItems',
+    TRASH_ITEMS: 'deletedItems'
   };
 
   function getArea() {
@@ -268,6 +271,10 @@
         text: t.text,
         displayQuestion: typeof t.displayQuestion === 'string' ? t.displayQuestion : undefined,
         focusedSpan: typeof t.focusedSpan === 'string' ? t.focusedSpan : undefined,
+        fullLine: typeof t.fullLine === 'string' ? t.fullLine : undefined,
+        sentenceTranslation:
+          typeof t.sentenceTranslation === 'string' ? t.sentenceTranslation : undefined,
+        source: typeof t.source === 'string' ? t.source : undefined,
         timestamp: typeof t.timestamp === 'string' ? t.timestamp : undefined
       }))
       .slice(-MAX_SESSION_TURNS);
@@ -305,6 +312,221 @@
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Universal Saved Words & Phrases Vault (Anki-ready for v0.2.1)
+  // ---------------------------------------------------------------------------
+  function stripStressMarks(str) {
+    return String(str || '').replace(/[\u0301\u0300]/g, '');
+  }
+
+  function normalizeMatchText(str) {
+    return stripStressMarks(str).trim().replace(/\s+/g, ' ').toLowerCase();
+  }
+
+  function makeSavedItemId() {
+    return `sv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  }
+
+  function sanitizeSavedItem(raw) {
+    return {
+      id: typeof raw?.id === 'string' && raw.id.trim() ? raw.id.trim() : makeSavedItemId(),
+      type: raw?.type === 'word' ? 'word' : 'phrase',
+      target: String(raw?.target || '').trim(),
+      baseForm: String(raw?.baseForm || '').trim(),
+      pos: String(raw?.pos || '').trim().toLowerCase(),
+      formNote: String(raw?.formNote || '').trim(),
+      definition: String(raw?.definition || '').trim(),
+      aiNote: String(raw?.aiNote || '').trim(),
+      sentence: String(raw?.sentence || '').trim(),
+      sentenceTranslation: String(raw?.sentenceTranslation || '').trim(),
+      source: String(raw?.source || '').trim() || 'General Russian',
+      timestamp: String(raw?.timestamp || '').trim(),
+      savedAt: Number.isFinite(raw?.savedAt) ? raw.savedAt : Date.now(),
+      syncedToAnki: Boolean(raw?.syncedToAnki)
+    };
+  }
+
+  function findSavedItemMatch(items, candidate) {
+    if (!Array.isArray(items) || !candidate) return null;
+    const candType = candidate?.type === 'word' ? 'word' : 'phrase';
+    const candPrimary = normalizeMatchText(candidate?.baseForm || candidate?.target);
+    const candTarget = normalizeMatchText(candidate?.target);
+    const candSentence = normalizeMatchText(candidate?.sentence);
+    const candAi = normalizeMatchText(candidate?.aiNote);
+
+    if (!candPrimary && !candTarget) return null;
+
+    return (
+      items.find((item) => {
+        if (!item || typeof item !== 'object') return false;
+        if (item.type !== candType) return false;
+        if (normalizeMatchText(item.sentence) !== candSentence) return false;
+
+        const itemPrimary = normalizeMatchText(item.baseForm || item.target);
+        const itemTarget = normalizeMatchText(item.target);
+        const textMatches =
+          (candPrimary && itemPrimary === candPrimary) ||
+          (candTarget && itemTarget === candTarget);
+        if (!textMatches) return false;
+
+        const itemAi = normalizeMatchText(item.aiNote);
+        if (candAi) {
+          return itemAi === candAi;
+        }
+        return !itemAi;
+      }) || null
+    );
+  }
+
+  async function getSavedItems() {
+    const raw = await storageGet([KEYS.SAVED_ITEMS]);
+    const list = Array.isArray(raw[KEYS.SAVED_ITEMS]) ? raw[KEYS.SAVED_ITEMS] : [];
+    return list
+      .filter((item) => {
+        if (!item || typeof item !== 'object') return false;
+        const target = String(item.target || '').trim();
+        const baseForm = String(item.baseForm || '').trim();
+        return Boolean(target || baseForm);
+      })
+      .map(sanitizeSavedItem)
+      .sort((a, b) => b.savedAt - a.savedAt);
+  }
+
+  async function saveItem(rawItem) {
+    const items = await getSavedItems();
+    const sanitized = sanitizeSavedItem(rawItem);
+    if (!sanitized.target && !sanitized.baseForm) {
+      return { saved: false, item: null, duplicate: false };
+    }
+
+    const existing = findSavedItemMatch(items, sanitized);
+    if (existing) {
+      return { saved: true, item: existing, duplicate: true };
+    }
+
+    const nextItems = [sanitized, ...items];
+    await storageSet({ [KEYS.SAVED_ITEMS]: nextItems });
+    return { saved: true, item: sanitized, duplicate: false };
+  }
+
+  function sanitizeDeletedItem(raw) {
+    return {
+      ...sanitizeSavedItem(raw),
+      deletedAt: Number.isFinite(raw?.deletedAt) ? raw.deletedAt : Date.now()
+    };
+  }
+
+  async function getDeletedItems() {
+    const raw = await storageGet([KEYS.TRASH_ITEMS]);
+    const list = Array.isArray(raw[KEYS.TRASH_ITEMS]) ? raw[KEYS.TRASH_ITEMS] : [];
+    return list
+      .filter((item) => {
+        if (!item || typeof item !== 'object') return false;
+        const target = String(item.target || '').trim();
+        const baseForm = String(item.baseForm || '').trim();
+        return Boolean(target || baseForm);
+      })
+      .map(sanitizeDeletedItem)
+      .sort((a, b) => b.deletedAt - a.deletedAt);
+  }
+
+  async function removeSavedItem(id, { moveToTrash = true } = {}) {
+    const cleanId = String(id || '').trim();
+    if (!cleanId) return false;
+    const items = await getSavedItems();
+    const removed = items.find((item) => item.id === cleanId);
+    if (!removed) {
+      return false;
+    }
+    const nextItems = items.filter((item) => item.id !== cleanId);
+    if (moveToTrash) {
+      const deleted = await getDeletedItems();
+      const trashed = { ...removed, deletedAt: Date.now() };
+      const nextDeleted = [trashed, ...deleted.filter((item) => item.id !== cleanId)].slice(
+        0,
+        MAX_TRASH_ITEMS
+      );
+      await storageSet({
+        [KEYS.SAVED_ITEMS]: nextItems,
+        [KEYS.TRASH_ITEMS]: nextDeleted
+      });
+    } else {
+      await storageSet({ [KEYS.SAVED_ITEMS]: nextItems });
+    }
+    return true;
+  }
+
+  async function restoreDeletedItem(id) {
+    const cleanId = String(id || '').trim();
+    if (!cleanId) return { restored: false, item: null };
+    const deleted = await getDeletedItems();
+    const found = deleted.find((item) => item.id === cleanId);
+    if (!found) {
+      return { restored: false, item: null };
+    }
+    const nextDeleted = deleted.filter((item) => item.id !== cleanId);
+    const restoredItem = sanitizeSavedItem(found);
+    const saved = await getSavedItems();
+    const nextSaved = findSavedItemMatch(saved, restoredItem) ? saved : [restoredItem, ...saved];
+    await storageSet({
+      [KEYS.SAVED_ITEMS]: nextSaved,
+      [KEYS.TRASH_ITEMS]: nextDeleted
+    });
+    return { restored: true, item: restoredItem };
+  }
+
+  async function permanentlyDeleteItem(id) {
+    const cleanId = String(id || '').trim();
+    if (!cleanId) return false;
+    const deleted = await getDeletedItems();
+    const nextDeleted = deleted.filter((item) => item.id !== cleanId);
+    if (nextDeleted.length === deleted.length) {
+      return false;
+    }
+    await storageSet({ [KEYS.TRASH_ITEMS]: nextDeleted });
+    return true;
+  }
+
+  async function clearDeletedItems() {
+    await storageSet({ [KEYS.TRASH_ITEMS]: [] });
+  }
+
+  async function toggleSavedItem(rawItem) {
+    const items = await getSavedItems();
+    const existing = findSavedItemMatch(items, rawItem);
+    if (existing) {
+      await removeSavedItem(existing.id);
+      return { saved: false, removedId: existing.id, item: existing };
+    }
+    const result = await saveItem(rawItem);
+    return { saved: Boolean(result.saved), item: result.item };
+  }
+
+  function filterSavedItems(items, { filterType = 'all', query = '' } = {}) {
+    const list = Array.isArray(items) ? items : [];
+    const q = normalizeMatchText(query);
+
+    return list.filter((item) => {
+      if (!item || typeof item !== 'object') return false;
+      if (filterType === 'word' && item.type !== 'word') return false;
+      if (filterType === 'phrase' && item.type !== 'phrase') return false;
+      if (!q) return true;
+
+      const haystack = [
+        item.target,
+        item.baseForm,
+        item.definition,
+        item.sentence,
+        item.sentenceTranslation,
+        item.aiNote,
+        item.source,
+        item.pos,
+        item.formNote
+      ];
+      return haystack.some((field) => normalizeMatchText(field).includes(q));
+    });
+  }
+
   globalThis.WatchBuddyStorage = {
     DEFAULT_MODEL,
     PRESET_MODELS,
@@ -319,6 +541,17 @@
     deleteShowBible,
     getEpisodeSession,
     saveEpisodeSession,
-    clearEpisodeSession
+    clearEpisodeSession,
+    stripStressMarks,
+    getSavedItems,
+    saveItem,
+    removeSavedItem,
+    getDeletedItems,
+    restoreDeletedItem,
+    permanentlyDeleteItem,
+    clearDeletedItems,
+    findSavedItemMatch,
+    toggleSavedItem,
+    filterSavedItems
   };
 })();
