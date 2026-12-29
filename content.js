@@ -165,19 +165,6 @@
   // ---------------------------------------------------------------------------
   // Theme persistence & sync
   // ---------------------------------------------------------------------------
-  function loadTheme() {
-    try {
-      if (!chrome?.storage?.local) return;
-      chrome.storage.local.get([STORAGE_KEY_THEME], (result) => {
-        if (chrome.runtime?.lastError) return;
-        const saved = normalizeTheme(result?.[STORAGE_KEY_THEME]);
-        applyTheme(saved, false);
-      });
-    } catch {
-      // Restricted iframe context; keep default theme.
-    }
-  }
-
   function saveTheme(theme) {
     try {
       if (!chrome?.storage?.local) return;
@@ -204,11 +191,6 @@
     if (persist) {
       saveTheme(currentTheme);
     }
-  }
-
-  function toggleTheme() {
-    const next = currentTheme === 'slate' ? 'paper' : 'slate';
-    applyTheme(next, true);
   }
 
   function applyBadgeName(name) {
