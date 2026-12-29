@@ -502,14 +502,36 @@
     return { saved: Boolean(result.saved), item: result.item };
   }
 
-  function filterSavedItems(items, { filterType = 'all', query = '' } = {}) {
+  function getSavedItemSources(items) {
     const list = Array.isArray(items) ? items : [];
+    const counts = new Map();
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      const name = String(item.source || '').trim() || 'General Russian';
+      counts.set(name, (counts.get(name) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => {
+        if (a.name === 'General Russian') return -1;
+        if (b.name === 'General Russian') return 1;
+        return a.name.localeCompare(b.name);
+      });
+  }
+
+  function filterSavedItems(items, { filterType = 'all', source = '', query = '' } = {}) {
+    const list = Array.isArray(items) ? items : [];
+    const cleanSource = String(source || '').trim();
     const q = normalizeMatchText(query);
 
     return list.filter((item) => {
       if (!item || typeof item !== 'object') return false;
       if (filterType === 'word' && item.type !== 'word') return false;
       if (filterType === 'phrase' && item.type !== 'phrase') return false;
+      if (cleanSource) {
+        const itemSource = String(item.source || '').trim() || 'General Russian';
+        if (itemSource !== cleanSource) return false;
+      }
       if (!q) return true;
 
       const haystack = [
@@ -552,6 +574,7 @@
     clearDeletedItems,
     findSavedItemMatch,
     toggleSavedItem,
+    getSavedItemSources,
     filterSavedItems
   };
 })();

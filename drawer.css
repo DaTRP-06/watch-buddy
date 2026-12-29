@@ -29,6 +29,7 @@
 /* Cinema Slate (Default — Fullscreen) */
 .wb-root[data-theme="slate"] {
   --bg-drawer: rgba(20, 20, 22, 0.88);
+  --bg-vault: #141416;
   --bg-chrome: #1F1F24;
   --bg-logo: #2C2C33;
   --bg-card: #1E1E22;
@@ -55,6 +56,7 @@
 /* Warm Alabaster (Light Mode) */
 .wb-root[data-theme="paper"] {
   --bg-drawer: rgba(245, 242, 235, 0.82);
+  --bg-vault: #F5F2EB;
   --bg-chrome: #EBE6DC;
   --bg-logo: #F7F4ED;
   --bg-card: #FFFFFF;
@@ -1326,7 +1328,7 @@
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: opacity 180ms ease, visibility 0s linear 180ms;
+  transition: opacity 240ms ease, visibility 0s linear 240ms;
   z-index: 10;
 }
 
@@ -1338,7 +1340,7 @@
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
-  transition: opacity 180ms ease, visibility 0s linear 0s;
+  transition: opacity 240ms ease, visibility 0s linear 0s;
 }
 
 .wb-settings-sheet {
@@ -1363,9 +1365,9 @@
   visibility: hidden;
   pointer-events: none;
   transition:
-    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 160ms ease,
-    visibility 0s linear 200ms;
+    transform 260ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 140ms ease 120ms,
+    visibility 0s linear 260ms;
   z-index: 11;
 }
 
@@ -1375,13 +1377,14 @@
   visibility: visible;
   pointer-events: auto;
   transition:
-    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 160ms ease,
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease 0ms,
     visibility 0s linear 0s;
 }
 
 .wb-root.wb-intro-condensed .wb-settings-backdrop,
-.wb-root.wb-intro-condensed .wb-settings-sheet {
+.wb-root.wb-intro-condensed .wb-settings-sheet,
+.wb-root.wb-intro-condensed .wb-vault-view {
   display: none;
 }
 
@@ -1644,9 +1647,6 @@
 /* ---------------------------------------------------------------------------
  * v0.2.0: Bookmark buttons & Universal Saved Vault View (strict px units)
  * --------------------------------------------------------------------------- */
-.wb-body[hidden],
-.wb-footer[hidden],
-.wb-vault-view[hidden],
 .wb-bookmark-btn[hidden],
 .wb-vault-details[hidden] {
   display: none;
@@ -1764,15 +1764,34 @@
   height: 12px;
 }
 
-/* Drawer Saved Vault View */
+/* Drawer Bookmarks Pull-Down Overlay Sheet */
 .wb-vault-view {
-  position: relative;
-  flex: 1 1 auto;
-  min-height: 0;
+  position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--bg-drawer);
+  background: var(--bg-vault);
+  transform: translateY(-102%);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    transform 280ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 140ms ease 140ms,
+    visibility 0s linear 280ms;
+  z-index: 9;
+}
+
+.wb-vault-view.wb-vault-open {
+  transform: translateY(0);
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease 0ms,
+    visibility 0s linear 0s;
 }
 
 .wb-vault-header {
@@ -1862,6 +1881,203 @@
 
 .wb-vault-search::placeholder {
   color: var(--text-secondary);
+}
+
+.wb-vault-source-wrap {
+  position: relative;
+  width: 100%;
+  height: 32px;
+  flex-shrink: 0;
+}
+
+.wb-vault-source-wrap[hidden] {
+  display: none;
+}
+
+.wb-vault-source-box {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 15;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  overflow: hidden;
+  transition:
+    border-color 140ms ease,
+    box-shadow 180ms ease,
+    background-color 160ms ease;
+}
+
+.wb-vault-source-box:hover {
+  border-color: var(--accent);
+}
+
+.wb-vault-source-box.wb-has-filter {
+  border-color: var(--accent);
+}
+
+.wb-vault-source-box.wb-open {
+  border-color: var(--accent);
+  background: var(--bg-logo);
+  box-shadow: 0 0 0 1px var(--accent), 0 12px 26px rgba(0, 0, 0, 0.28);
+}
+
+.wb-vault-source-trigger {
+  appearance: none;
+  width: 100%;
+  height: 30px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: left;
+  padding: 0 9px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.wb-vault-source-trigger:focus-visible {
+  outline: none;
+}
+
+.wb-vault-source-box.wb-has-filter .wb-vault-source-trigger .wb-context-item-dot {
+  background: var(--accent);
+}
+
+.wb-vault-source-trigger-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wb-vault-source-box.wb-has-filter .wb-vault-source-trigger-label {
+  color: var(--token-highlight-text);
+  font-weight: 600;
+}
+
+.wb-vault-source-box .wb-vault-chevron {
+  margin-top: 0;
+  transition: transform 180ms ease, color 140ms ease;
+}
+
+.wb-vault-source-box.wb-open .wb-vault-chevron {
+  transform: rotate(180deg);
+  color: var(--accent);
+}
+
+.wb-vault-source-list {
+  max-height: 0;
+  padding: 0 3px;
+  opacity: 0;
+  overflow: hidden;
+  border-top: 1px solid transparent;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overscroll-behavior: contain;
+  transition:
+    max-height 200ms cubic-bezier(0.4, 0, 0.2, 1),
+    padding 200ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 120ms ease,
+    border-top-color 140ms ease;
+}
+
+.wb-vault-source-box.wb-open .wb-vault-source-list {
+  max-height: 132px;
+  padding: 3px;
+  opacity: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  border-top-color: var(--border);
+  transition:
+    max-height 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease,
+    border-top-color 140ms ease;
+}
+
+.wb-vault-source-list::-webkit-scrollbar {
+  width: 5px;
+}
+
+.wb-vault-source-list::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.wb-vault-source-list::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 4px 0;
+}
+
+.wb-vault-source-list::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 999px;
+}
+
+.wb-vault-source-list::-webkit-scrollbar-thumb:hover {
+  background: var(--accent);
+}
+
+.wb-vault-source-option {
+  flex-shrink: 0;
+  appearance: none;
+  width: 100%;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.wb-vault-source-option:hover {
+  background: var(--bg-hover);
+}
+
+.wb-vault-source-option.wb-selected {
+  background: var(--token-highlight-bg);
+  color: var(--token-highlight-text);
+}
+
+.wb-vault-source-option.wb-selected .wb-context-item-dot {
+  background: var(--accent);
+}
+
+.wb-vault-source-option .wb-context-item-name {
+  flex: 1 1 auto;
+}
+
+.wb-vault-source-option-count {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-vault-source-option.wb-selected .wb-vault-source-option-count,
+.wb-vault-source-box.wb-has-filter .wb-vault-source-trigger .wb-vault-source-option-count {
+  color: var(--token-highlight-text);
 }
 
 .wb-vault-filters {

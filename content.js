@@ -61,7 +61,7 @@
     search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>',
     chevron: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
     trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>',
-    restore: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>'
+    restore: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>'
   };
 
   const Store = globalThis.WatchBuddyStorage;
@@ -140,6 +140,8 @@
   let isTrashModalOpen = false;
   let isConfirmingClearTrash = false;
   let vaultFilterType = 'all'; // 'all' | 'word' | 'phrase'
+  let vaultSourceFilter = ''; // '' = all contexts
+  let isVaultSourceMenuOpen = false;
   let vaultSearchQuery = '';
   const expandedVaultIds = new Set();
 
@@ -1338,7 +1340,7 @@
       await Store.toggleSavedItem(candidate);
       await refreshSavedItemsCache();
     } catch {
-      showToast('Could not update saved vault.');
+      showToast('Could not update bookmarks.');
     }
   }
 
@@ -1385,8 +1387,8 @@
       applyBookmarkButtonState(
         refs.dictBookmarkBtn,
         isSaved,
-        'Save word to vault',
-        'Remove saved word'
+        'Save word to bookmarks',
+        'Remove bookmark'
       );
     }
 
@@ -1400,8 +1402,8 @@
         applyBookmarkButtonState(
           btn,
           isSaved,
-          'Save note to vault',
-          'Remove saved note'
+          'Save note to bookmarks',
+          'Remove bookmark'
         );
       }
     }
@@ -1423,7 +1425,7 @@
     syncAllBookmarkButtons();
     if (refs?.savedBtn) {
       const count = savedItemsCache.length;
-      refs.savedBtn.title = count > 0 ? `Saved Words & Phrases (${count})` : 'Saved Words & Phrases';
+      refs.savedBtn.title = count > 0 ? `Bookmarks (${count})` : 'Bookmarks';
       refs.savedBtn.setAttribute('aria-label', refs.savedBtn.title);
     }
     if (refs?.vaultTrashCount) {
@@ -1635,7 +1637,7 @@
     const dictBookmarkBtn = createIconButton({
       className: 'wb-bookmark-btn wb-dict-bookmark',
       icon: ICONS.bookmark,
-      title: 'Save word to vault',
+      title: 'Save word to bookmarks',
       onClick: (e) => handleBookmarkToggle(e, () => buildWiktionaryCandidate(result))
     });
     refs.dictBookmarkBtn = dictBookmarkBtn;
@@ -1845,7 +1847,7 @@
     const count = locked.length;
     const srcLabel = displayedLine ? SOURCE_LABELS[displayedLine.source] || 'Track' : 'No track';
     refs.metaInfo.textContent = `${srcLabel} · ${count}/${MAX_BUFFER_LINES}`;
-    refs.recentBtn.textContent = `Recent (${count}/${MAX_BUFFER_LINES})`;
+    refs.recentBtn.textContent = 'Recent';
     refs.recentBtn.classList.toggle('wb-active', isBufferOpen);
     refs.manualToggleBtn.classList.toggle('wb-active', isManualOpen);
 
@@ -2046,14 +2048,19 @@
     contextMenu.append(contextLogoBtn, contextList);
     contextWrap.append(badge, contextMenu);
 
-    // Close context dropdown when clicking anywhere else inside the drawer
+    // Close context dropdowns when clicking anywhere else inside the drawer
     drawer.addEventListener('click', (e) => {
-      if (!isContextMenuOpen) return;
       const target = e.target;
-      if (target instanceof Element && target.closest('.wb-context-wrap')) {
-        return;
+      if (isContextMenuOpen) {
+        if (!(target instanceof Element && target.closest('.wb-context-wrap'))) {
+          setContextMenuOpen(false);
+        }
       }
-      setContextMenuOpen(false);
+      if (isVaultSourceMenuOpen) {
+        if (!(target instanceof Element && target.closest('.wb-vault-source-wrap'))) {
+          setVaultSourceMenuOpen(false);
+        }
+      }
     });
 
     const actions = document.createElement('div');
@@ -2062,7 +2069,7 @@
     const savedBtn = createIconButton({
       className: 'wb-icon-btn',
       icon: ICONS.bookmark,
-      title: 'Saved Words & Phrases',
+      title: 'Bookmarks',
       onClick: () => setVaultOpen(!isVaultOpen)
     });
     savedBtn.setAttribute('aria-pressed', 'false');
@@ -2171,13 +2178,13 @@
     const recentBtn = document.createElement('button');
     recentBtn.type = 'button';
     recentBtn.className = 'wb-meta-btn';
-    recentBtn.textContent = `Recent (0/${MAX_BUFFER_LINES})`;
+    recentBtn.textContent = 'Recent';
     recentBtn.addEventListener('click', toggleBufferPanel);
 
     const manualToggleBtn = document.createElement('button');
     manualToggleBtn.type = 'button';
     manualToggleBtn.className = 'wb-meta-btn';
-    manualToggleBtn.textContent = 'Paste / Edit';
+    manualToggleBtn.textContent = 'Edit';
     manualToggleBtn.addEventListener('click', () => setManualBoxOpen(!isManualOpen));
 
     metaActions.append(recentBtn, manualToggleBtn);
@@ -2518,12 +2525,12 @@
     bibleSection.append(bibleLabelRow, bibleSelect, bibleBtnRow, bibleEditor, bibleStatus);
     settingsSheet.append(themeSection, apiSection, modelSection, bibleSection);
 
-    // v0.2.0: Universal Saved Vault View (toggled via header Bookmark icon)
+    // v0.2.0: Bookmarks overlay sheet (toggled via header Bookmark icon)
     const vaultView = document.createElement('div');
     vaultView.className = 'wb-vault-view';
-    vaultView.hidden = true;
+    vaultView.setAttribute('aria-hidden', 'true');
     vaultView.setAttribute('role', 'region');
-    vaultView.setAttribute('aria-label', 'Saved words and phrases vault');
+    vaultView.setAttribute('aria-label', 'Bookmarks');
 
     const vaultHeader = document.createElement('div');
     vaultHeader.className = 'wb-vault-header';
@@ -2531,7 +2538,7 @@
     vaultTitleRow.className = 'wb-vault-title-row';
     const vaultTitle = document.createElement('h2');
     vaultTitle.className = 'wb-vault-title';
-    vaultTitle.textContent = 'Saved Vault';
+    vaultTitle.textContent = 'Bookmarks';
     const vaultCount = document.createElement('span');
     vaultCount.className = 'wb-vault-count';
     vaultCount.textContent = '0';
@@ -2614,7 +2621,51 @@
     vaultTrashBtn.addEventListener('click', () => setTrashModalOpen(true));
     vaultFilters.appendChild(vaultTrashBtn);
 
-    vaultControls.append(vaultSearchWrap, vaultFilters);
+    const vaultSourceWrap = document.createElement('div');
+    vaultSourceWrap.className = 'wb-vault-source-wrap';
+    vaultSourceWrap.hidden = true;
+
+    const vaultSourceBox = document.createElement('div');
+    vaultSourceBox.className = 'wb-vault-source-box';
+
+    const vaultSourceTrigger = document.createElement('button');
+    vaultSourceTrigger.type = 'button';
+    vaultSourceTrigger.className = 'wb-vault-source-trigger';
+    vaultSourceTrigger.setAttribute('aria-haspopup', 'listbox');
+    vaultSourceTrigger.setAttribute('aria-expanded', 'false');
+    vaultSourceTrigger.setAttribute('aria-label', 'Filter bookmarks by context');
+    vaultSourceTrigger.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setVaultSourceMenuOpen(!isVaultSourceMenuOpen);
+    });
+
+    const vaultSourceTriggerDot = document.createElement('span');
+    vaultSourceTriggerDot.className = 'wb-context-item-dot';
+    const vaultSourceTriggerLabel = document.createElement('span');
+    vaultSourceTriggerLabel.className = 'wb-vault-source-trigger-label';
+    vaultSourceTriggerLabel.textContent = 'All contexts';
+    const vaultSourceTriggerCount = document.createElement('span');
+    vaultSourceTriggerCount.className = 'wb-vault-source-option-count';
+    vaultSourceTriggerCount.textContent = '0';
+    const vaultSourceChevron = document.createElement('span');
+    vaultSourceChevron.className = 'wb-vault-chevron';
+    vaultSourceChevron.innerHTML = ICONS.chevron;
+    vaultSourceTrigger.append(
+      vaultSourceTriggerDot,
+      vaultSourceTriggerLabel,
+      vaultSourceTriggerCount,
+      vaultSourceChevron
+    );
+
+    const vaultSourceList = document.createElement('div');
+    vaultSourceList.className = 'wb-vault-source-list';
+    vaultSourceList.setAttribute('role', 'listbox');
+    vaultSourceList.setAttribute('aria-label', 'Filter bookmarks by context');
+
+    vaultSourceBox.append(vaultSourceTrigger, vaultSourceList);
+    vaultSourceWrap.appendChild(vaultSourceBox);
+
+    vaultControls.append(vaultSearchWrap, vaultSourceWrap, vaultFilters);
 
     const vaultList = document.createElement('div');
     vaultList.className = 'wb-vault-list';
@@ -2729,6 +2780,12 @@
       vaultView,
       vaultCount,
       vaultSearchInput,
+      vaultSourceWrap,
+      vaultSourceBox,
+      vaultSourceTrigger,
+      vaultSourceTriggerLabel,
+      vaultSourceTriggerCount,
+      vaultSourceList,
       vaultFilterBtns,
       vaultTrashBtn,
       vaultTrashCount,
@@ -2787,9 +2844,19 @@
   // ---------------------------------------------------------------------------
   // v0.2.0: Drawer Saved Vault View
   // ---------------------------------------------------------------------------
+  function setVaultSourceMenuOpen(open) {
+    isVaultSourceMenuOpen = Boolean(open);
+    if (!refs?.vaultSourceBox || !refs?.vaultSourceTrigger) return;
+    refs.vaultSourceBox.classList.toggle('wb-open', isVaultSourceMenuOpen);
+    refs.vaultSourceTrigger.setAttribute('aria-expanded', String(isVaultSourceMenuOpen));
+  }
+
   function setTrashModalOpen(open) {
     isTrashModalOpen = Boolean(open);
     isConfirmingClearTrash = false;
+    if (isTrashModalOpen) {
+      setVaultSourceMenuOpen(false);
+    }
     if (!refs?.trashModal || !refs?.trashBackdrop) return;
     refs.trashBackdrop.hidden = !isTrashModalOpen;
     refs.trashModal.hidden = !isTrashModalOpen;
@@ -2879,12 +2946,12 @@
       const restoreBtn = createIconButton({
         className: 'wb-trash-restore-btn',
         icon: ICONS.restore,
-        title: 'Restore to Saved Vault',
+        title: 'Restore to Bookmarks',
         onClick: async (e) => {
           e.stopPropagation();
           await Store?.restoreDeletedItem?.(item.id);
           await refreshSavedItemsCache();
-          showToast('Restored to Saved Vault.');
+          showToast('Restored to Bookmarks.');
         }
       });
 
@@ -2926,13 +2993,13 @@
       setContextMenuOpen(false);
       setSettingsOpen(false);
     } else {
+      setVaultSourceMenuOpen(false);
       setTrashModalOpen(false);
     }
     refs.savedBtn.classList.toggle('wb-active', isVaultOpen);
     refs.savedBtn.setAttribute('aria-pressed', String(isVaultOpen));
-    refs.vaultView.hidden = !isVaultOpen;
-    if (refs.body) refs.body.hidden = isVaultOpen;
-    if (refs.footer) refs.footer.hidden = isVaultOpen;
+    refs.vaultView.classList.toggle('wb-vault-open', isVaultOpen);
+    refs.vaultView.setAttribute('aria-hidden', String(!isVaultOpen));
     if (isVaultOpen) {
       refreshSavedItemsCache();
       renderDrawerVault();
@@ -2946,8 +3013,68 @@
     if (!refs?.vaultList || !Store?.filterSavedItems) return;
 
     const total = savedItemsCache.length;
+    const sources = Store.getSavedItemSources
+      ? Store.getSavedItemSources(savedItemsCache)
+      : [];
+    if (vaultSourceFilter && !sources.some((s) => s.name === vaultSourceFilter)) {
+      vaultSourceFilter = '';
+    }
+    if (refs.vaultSourceWrap && refs.vaultSourceBox && refs.vaultSourceList) {
+      if (sources.length === 0) {
+        refs.vaultSourceWrap.hidden = true;
+        setVaultSourceMenuOpen(false);
+      } else {
+        refs.vaultSourceWrap.hidden = false;
+        const activeSourceObj = sources.find((s) => s.name === vaultSourceFilter) || null;
+        refs.vaultSourceBox.classList.toggle('wb-has-filter', Boolean(activeSourceObj));
+        if (refs.vaultSourceTriggerLabel) {
+          refs.vaultSourceTriggerLabel.textContent = activeSourceObj
+            ? activeSourceObj.name
+            : 'All contexts';
+        }
+        if (refs.vaultSourceTriggerCount) {
+          refs.vaultSourceTriggerCount.textContent = String(
+            activeSourceObj ? activeSourceObj.count : total
+          );
+        }
+
+        refs.vaultSourceList.replaceChildren();
+        const options = [{ name: '', label: 'All contexts', count: total }].concat(
+          sources.map((s) => ({ name: s.name, label: s.name, count: s.count }))
+        );
+        for (const opt of options) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'wb-vault-source-option';
+          btn.setAttribute('role', 'option');
+          const isSelected = opt.name === vaultSourceFilter;
+          btn.classList.toggle('wb-selected', isSelected);
+          btn.setAttribute('aria-selected', String(isSelected));
+
+          const dotEl = document.createElement('span');
+          dotEl.className = 'wb-context-item-dot';
+          const nameEl = document.createElement('span');
+          nameEl.className = 'wb-context-item-name';
+          nameEl.textContent = opt.label;
+          const countEl = document.createElement('span');
+          countEl.className = 'wb-vault-source-option-count';
+          countEl.textContent = String(opt.count);
+
+          btn.append(dotEl, nameEl, countEl);
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            vaultSourceFilter = opt.name;
+            setVaultSourceMenuOpen(false);
+            renderDrawerVault();
+          });
+          refs.vaultSourceList.appendChild(btn);
+        }
+      }
+    }
+
     const filtered = Store.filterSavedItems(savedItemsCache, {
       filterType: vaultFilterType,
+      source: vaultSourceFilter,
       query: vaultSearchQuery
     });
 
@@ -2971,8 +3098,8 @@
       empty.className = 'wb-vault-empty';
       empty.textContent =
         total === 0
-          ? 'No saved words or phrases yet. Click the bookmark icon on any word card, line, or Watch Buddy note.'
-          : 'No saved items match your current filter.';
+          ? 'No bookmarks yet. Click the bookmark icon on any word card, line, or Watch Buddy note.'
+          : 'No bookmarks match your current filter.';
       refs.vaultList.appendChild(empty);
       return;
     }
@@ -3129,7 +3256,7 @@
 
       const deleteBtn = createIconButton({
         className: 'wb-vault-delete-btn',
-        icon: ICONS.close,
+        icon: ICONS.trash,
         title: 'Move to Recycle Bin',
         onClick: async (e) => {
           e.stopPropagation();
@@ -3575,13 +3702,13 @@
       const msgBookmarkBtn = createIconButton({
         className: 'wb-bookmark-btn wb-msg-bookmark',
         icon: ICONS.bookmark,
-        title: 'Save note to vault',
+        title: 'Save note to bookmarks',
         onClick: (e) => handleBookmarkToggle(e, msgBookmarkBtn.__wbGetCandidate)
       });
       msgBookmarkBtn.__wbGetCandidate = () => buildAssistantReplyCandidate(text, options);
       const cand = msgBookmarkBtn.__wbGetCandidate();
       const isSaved = Boolean(cand && Store?.findSavedItemMatch?.(savedItemsCache, cand));
-      applyBookmarkButtonState(msgBookmarkBtn, isSaved, 'Save note to vault', 'Remove saved note');
+      applyBookmarkButtonState(msgBookmarkBtn, isSaved, 'Save note to bookmarks', 'Remove bookmark');
 
       head.append(roleLabel, msgBookmarkBtn);
       item.appendChild(head);
@@ -3996,6 +4123,10 @@
       }
       if (isTrashModalOpen) {
         setTrashModalOpen(false);
+        return;
+      }
+      if (isVaultSourceMenuOpen) {
+        setVaultSourceMenuOpen(false);
         return;
       }
       if (isVaultOpen) {

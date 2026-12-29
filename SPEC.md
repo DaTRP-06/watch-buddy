@@ -58,14 +58,14 @@ Clean, calm Notion-meets-Kindle aesthetic with warm orange accents. Font stack: 
 
 ### Layout & Typography
 - **Drawer (Floating Card in Both Windowed & Fullscreen Modes)**: Slides in from the right edge as a rounded floating card (`top: clamp(12px, 6vh, 52px); right: 14px; bottom: 54px; width: 380px; max-width: calc(100vw - 28px); border-radius: 14px; border: 1px solid var(--border);`) with soft elevation shadow so the video player's timeline and corner controls remain clickable in both fullscreen and windowed modes.
-- **Header (Pinned Top)**: Compact bar with minimal orange dot when `General Russian` is active (or full orange pill + title when a **Saved Context** is selected), and icon buttons on the right: **Saved Vault (Bookmark)**, **Settings (`⚙`)**, **Wrap Episode**, **Reset Chat**, and **Close (`×`)**.
+- **Header (Pinned Top)**: Compact bar with minimal orange dot when `General Russian` is active (or full orange pill + title when a **Saved Context** is selected), and icon buttons on the right: **Bookmarks**, **Settings (`⚙`)**, **Wrap Episode**, **Reset Chat**, and **Close (`×`)**.
 - **Pull-Down Settings Sheet**: Clicking `⚙` pulls down a compact overlay sheet (`max-height: 82%`, rounded bottom corners) right beneath the pinned header over a dimmed backdrop — containing **Theme** (`Cinema Slate` / `Warm Alabaster`), **Gemini API Key** (save confirmation auto-hides after ~2.8s), **Model** selector (with custom model input), and **Saved Context** dropdown + `?` help tooltip + Add/Edit/Delete Markdown editor. Mirrored in the toolbar popup (`popup/popup.html`) and synced via `chrome.storage.local`.
 - **Current Line Card (Quick Check)**:
   - Timestamp divider (`── 13:11 ──`)
   - Russian subtitle line at `21px`, font-weight `500`, generous line-height (`1.5`).
   - Instant English translation directly below at `13.5px`, `--text-secondary`.
   - Optional dictionary card directly below translation when a single word is clicked.
-  - Metadata row showing capture source & count (`Full track · 15/15`, `YouTube · N/15`, `Track · N/15`, `Overlay · N/15`, `Manual · N/15`, or `No track · 0/15`), plus **Recent (N/15)** collapsible buffer panel and **Paste / Edit** inline manual input.
+  - Metadata row showing capture source & count (`Full track · 15/15`, `YouTube · N/15`, `Track · N/15`, `Overlay · N/15`, `Manual · N/15`, or `No track · 0/15`), plus **Recent** collapsible buffer panel and **Edit** inline manual input.
 - **Chat Area**: Scrollable thread showing prior pauses from the current episode; auto-scrolls to the newest message on send/open. Safely renders bold, italics, inline code, and bullet lists.
 - **Input Bar (Pinned Bottom)**: Displays removable orange `[Focus: <selected text>]` chip above the auto-growing textarea when words are highlighted. Pressing `Enter` with an empty input while a word/phrase is focused defaults the prompt to `"Explain the focused phrase in this sentence."`. Auto-focuses input when drawer opens.
 
@@ -90,7 +90,7 @@ Clean, calm Notion-meets-Kindle aesthetic with warm orange accents. Font stack: 
   - Merges progressive caption expansions in place (prevents flooding the 15-line buffer).
   - Clears the stale DOM buffer whenever `video.currentTime` jumps forward or backward by `> 20` seconds (small rewinds `≤ 20s` prune future cues).
 - **Tier 2 (Hardsubs)**: If no subtitle text is detected, display `No text track detected — screenshot will be sent to Gemini` in the Quick Check card and rely on `captureVisibleTab()`.
-- **Tier 3 (Manual / Fallback)**: Inline **Paste / Edit** input lets the user type or paste a Russian line and immediately translates/buffers it.
+- **Tier 3 (Manual / Fallback)**: Inline **Edit** input lets the user type or paste a Russian line and immediately translates/buffers it.
 - Resets subtitle buffers, full tracks, and translation caches on SPA navigation (`yt-navigate-finish`, `popstate`, or URL change).
 
 ### C. Zero-Cost Local Translation
@@ -128,7 +128,7 @@ Clean, calm Notion-meets-Kindle aesthetic with warm orange accents. Font stack: 
   1. **Wiktionary Card**: Bookmark icon next to `×` saves `type: "word"` with stressed `baseForm`, `pos`, `formNote`, cleaned definitions, and active line context.
   2. **Quick Check Card / Multi-Word Focus Bar**: Subtle bookmark icon on the subtitle line (and beside the `[Focus: ...]` chip on multi-word drag) saves `type: "phrase"` with either the highlighted phrase or the full subtitle line plus its translation.
   3. **WATCH BUDDY Reply Card**: Bookmark icon in the top-right corner saves `type: "word"` (single-word focus) or `"phrase"` with the exact Gemini explanation in `aiNote` and turn metadata (`fullLine`, `sentenceTranslation`, `source`, `timestamp`).
-- **Drawer & Popup Vault UI**: Toggleable from the drawer header bookmark button and a dedicated **Saved** tab in the popup. Features `All` · `Words` · `Phrases` filter pills, live search (Russian text, base form, meaning, or source), scannable expandable cards showing full context/`aiNote`, and inline delete (`×`) that moves items to a **Recycle Bin** (`deletedItems` in `chrome.storage.local`, capped at 100 items). A right-aligned trashcan button beside the filter pills opens the Recycle Bin pop-up modal to restore items, permanently remove individual entries, or **Clear Bin** via an in-UI confirmation banner.
+- **Drawer & Popup Bookmarks UI**: Full-height pull-down **Bookmarks** overlay sheet toggled from the drawer header bookmark button (matching the Settings pull-down animation) and a dedicated **Bookmarks** tab in the popup. Features `All` · `Words` · `Phrases` filter pills, a context/show filter dropdown listing only shows/contexts that currently have bookmarks, live search (Russian text, base form, meaning, or source), scannable expandable cards showing full context/`aiNote`, and inline trashcan delete buttons that move items to a **Recycle Bin** (`deletedItems` in `chrome.storage.local`, capped at 100 items). A right-aligned trashcan button beside the filter pills opens the Recycle Bin pop-up modal to restore items, permanently remove individual entries, or **Clear Bin** via an in-UI confirmation banner.
 
 ---
 
@@ -154,7 +154,7 @@ ACTIVE SAVED CONTEXT
 
 ## 7. Phased Build Status
 - **Phase 1 — Shell & Fullscreen Drawer UI** *(Done)*: `manifest.json`, `content.js`, `drawer.css`, `popup` skeleton, `Ctrl + Shift + A` / `Esc`, Shadow DOM fullscreen mounting + Theater fallback, Cinema Slate & Warm Paper themes.
-- **Phase 2 — Universal Subtitle Buffer & Local Translation** *(Done + Upgraded)*: `subtitle_hook.js` full-track slicing (`timedtext`, `.vtt`, `.srt`, `textTracks.cues`), scrub-safe DOM fallback (>20s jump clearing), clickable `Recent (N/15)` panel, Tier 2/3 fallbacks, zero-cost local `Translator` API + fallback.
+- **Phase 2 — Universal Subtitle Buffer & Local Translation** *(Done + Upgraded)*: `subtitle_hook.js` full-track slicing (`timedtext`, `.vtt`, `.srt`, `textTracks.cues`), scrub-safe DOM fallback (>20s jump clearing), clickable `Recent` panel, Tier 2/3 fallbacks, zero-cost local `Translator` API + fallback.
 - **Phase 3 — Token-Snapping Selection & Dictionary Card** *(Done + Upgraded)*: Click/drag whole-word highlighting, `[Focus: ...]` chip, free English Wiktionary REST API with HTML-first inflection parsing, stress marks, base-lemma auto-fetch, and `Map` caching.
 - **Phase 4 — Gemini API Brain, Screenshots, Saved Context & UI Polish** *(Done)*: `storage.js`, `captureVisibleTab()` with doubly-enforced screenshot stripping, per-episode continuous chat, Wrap Episode auto-updater, floating rounded card layout in **both** windowed and fullscreen modes, and pull-down **Settings (`⚙`)** overlay sheet in the drawer header.
 - **v0.2.0 — Universal Saved Words & Phrases Vault (Anki-Ready)** *(Done)*: Unified `savedItems` schema in `chrome.storage.local`, stress-mark-insensitive duplicate-toggling helpers, 3 bookmark entry points (Wiktionary card, Quick Check line / multi-word focus bar, WATCH BUDDY reply card), searchable/filterable Vault views in both the drawer and toolbar popup, and a Recycle Bin (`deletedItems`) with one-click restore and confirmed **Clear Bin**.

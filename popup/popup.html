@@ -16,7 +16,7 @@
       <span class="phase-badge">v1.0</span>
     </header>
 
-    <p class="subtitle">Your Buddy, Saved Context &amp; Vault</p>
+    <p class="subtitle">Your Buddy, Saved Context &amp; Bookmarks</p>
 
     <nav class="popup-tabs" role="tablist" aria-label="Watch Buddy views">
       <button
@@ -34,7 +34,7 @@
         role="tab"
         aria-selected="false"
         aria-controls="tab-saved"
-      >Saved <span id="saved-tab-count" class="tab-count">0</span></button>
+      >Bookmarks <span id="saved-tab-count" class="tab-count">0</span></button>
     </nav>
 
     <div id="tab-settings" class="tab-panel" role="tabpanel">
@@ -153,6 +153,26 @@
             aria-label="Search saved items"
             autocomplete="off"
           >
+        </div>
+        <div id="vault-source-wrap" class="vault-source-wrap" hidden>
+          <div id="vault-source-box" class="vault-source-box">
+            <button
+              type="button"
+              id="vault-source-trigger"
+              class="vault-source-trigger"
+              aria-haspopup="listbox"
+              aria-expanded="false"
+              aria-label="Filter bookmarks by context"
+            >
+              <span class="context-item-dot" aria-hidden="true"></span>
+              <span id="vault-source-label" class="vault-source-label">All contexts</span>
+              <span id="vault-source-count" class="vault-source-count">0</span>
+              <svg class="vault-source-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m6 9 6 6 6-6"/>
+              </svg>
+            </button>
+            <div id="vault-source-list" class="vault-source-list" role="listbox" aria-label="Filter bookmarks by context"></div>
+          </div>
         </div>
         <div class="vault-filters" role="tablist" aria-label="Filter saved items">
           <button type="button" class="vault-pill active" data-vault-filter="all" role="tab" aria-selected="true">All</button>

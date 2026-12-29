@@ -40,6 +40,12 @@
   const tabSaved = document.getElementById('tab-saved');
   const savedTabCount = document.getElementById('saved-tab-count');
   const vaultSearch = document.getElementById('vault-search');
+  const vaultSourceWrap = document.getElementById('vault-source-wrap');
+  const vaultSourceBox = document.getElementById('vault-source-box');
+  const vaultSourceTrigger = document.getElementById('vault-source-trigger');
+  const vaultSourceLabel = document.getElementById('vault-source-label');
+  const vaultSourceCount = document.getElementById('vault-source-count');
+  const vaultSourceList = document.getElementById('vault-source-list');
   const vaultFilterBtns = Array.from(document.querySelectorAll('[data-vault-filter]'));
   const vaultList = document.getElementById('vault-list');
   const vaultTrashBtn = document.getElementById('vault-trash-btn');
@@ -60,8 +66,10 @@
     '<svg class="vault-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
   const CLOSE_SVG =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+  const TRASH_SVG =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>';
   const RESTORE_SVG =
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>';
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>';
 
   let state = {
     theme: 'slate',
@@ -75,6 +83,8 @@
   let deletedItems = [];
   let activeTab = 'settings';
   let vaultFilter = 'all';
+  let vaultSource = '';
+  let isVaultSourceOpen = false;
   let vaultQuery = '';
   let isTrashOpen = false;
   let isConfirmingClear = false;
@@ -269,8 +279,64 @@
     if (!vaultList) return;
     vaultList.replaceChildren();
 
+    const sources = Store.getSavedItemSources ? Store.getSavedItemSources(savedItems) : [];
+    if (vaultSource && !sources.some((s) => s.name === vaultSource)) {
+      vaultSource = '';
+    }
+    if (vaultSourceWrap && vaultSourceBox && vaultSourceList) {
+      if (sources.length === 0) {
+        vaultSourceWrap.hidden = true;
+        setVaultSourceOpen(false);
+      } else {
+        vaultSourceWrap.hidden = false;
+        const activeSourceObj = sources.find((s) => s.name === vaultSource) || null;
+        vaultSourceBox.classList.toggle('has-filter', Boolean(activeSourceObj));
+        if (vaultSourceLabel) {
+          vaultSourceLabel.textContent = activeSourceObj ? activeSourceObj.name : 'All contexts';
+        }
+        if (vaultSourceCount) {
+          vaultSourceCount.textContent = String(
+            activeSourceObj ? activeSourceObj.count : savedItems.length
+          );
+        }
+
+        vaultSourceList.replaceChildren();
+        const options = [{ name: '', label: 'All contexts', count: savedItems.length }].concat(
+          sources.map((s) => ({ name: s.name, label: s.name, count: s.count }))
+        );
+        for (const opt of options) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'vault-source-option';
+          btn.setAttribute('role', 'option');
+          const isSelected = opt.name === vaultSource;
+          btn.classList.toggle('selected', isSelected);
+          btn.setAttribute('aria-selected', String(isSelected));
+
+          const dot = document.createElement('span');
+          dot.className = 'context-item-dot';
+          const name = document.createElement('span');
+          name.className = 'vault-source-option-name';
+          name.textContent = opt.label;
+          const count = document.createElement('span');
+          count.className = 'vault-source-option-count';
+          count.textContent = String(opt.count);
+
+          btn.append(dot, name, count);
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            vaultSource = opt.name;
+            setVaultSourceOpen(false);
+            renderVault();
+          });
+          vaultSourceList.appendChild(btn);
+        }
+      }
+    }
+
     const filtered = Store.filterSavedItems(savedItems, {
       filterType: vaultFilter,
+      source: vaultSource,
       query: vaultQuery
     });
 
@@ -279,8 +345,8 @@
       empty.className = 'vault-empty';
       empty.textContent =
         savedItems.length === 0
-          ? 'No saved words or phrases yet. Bookmark items while watching any video.'
-          : 'No saved items match your current filter.';
+          ? 'No bookmarks yet. Bookmark items while watching any video.'
+          : 'No bookmarks match your current filter.';
       vaultList.appendChild(empty);
       return;
     }
@@ -439,7 +505,7 @@
       deleteBtn.className = 'vault-delete-btn';
       deleteBtn.title = 'Move to Recycle Bin';
       deleteBtn.setAttribute('aria-label', 'Move to Recycle Bin');
-      deleteBtn.innerHTML = CLOSE_SVG;
+      deleteBtn.innerHTML = TRASH_SVG;
       deleteBtn.addEventListener('click', async (e) => {
         e.stopPropagation();
         expandedIds.delete(item.id);
@@ -455,9 +521,19 @@
     }
   }
 
+  function setVaultSourceOpen(open) {
+    isVaultSourceOpen = Boolean(open);
+    if (!vaultSourceBox || !vaultSourceTrigger) return;
+    vaultSourceBox.classList.toggle('open', isVaultSourceOpen);
+    vaultSourceTrigger.setAttribute('aria-expanded', String(isVaultSourceOpen));
+  }
+
   function setTrashOpen(open) {
     isTrashOpen = Boolean(open);
     isConfirmingClear = false;
+    if (isTrashOpen) {
+      setVaultSourceOpen(false);
+    }
     body.classList.toggle('trash-open', isTrashOpen);
     if (trashBackdrop) trashBackdrop.hidden = !isTrashOpen;
     if (trashModal) trashModal.hidden = !isTrashOpen;
@@ -555,8 +631,8 @@
       const restoreBtn = document.createElement('button');
       restoreBtn.type = 'button';
       restoreBtn.className = 'trash-restore-btn';
-      restoreBtn.title = 'Restore to Saved Vault';
-      restoreBtn.setAttribute('aria-label', 'Restore to Saved Vault');
+      restoreBtn.title = 'Restore to Bookmarks';
+      restoreBtn.setAttribute('aria-label', 'Restore to Bookmarks');
       restoreBtn.innerHTML = RESTORE_SVG;
       restoreBtn.addEventListener('click', async () => {
         await Store.restoreDeletedItem(item.id);
@@ -644,6 +720,20 @@
     });
   }
 
+  if (vaultSourceTrigger) {
+    vaultSourceTrigger.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setVaultSourceOpen(!isVaultSourceOpen);
+    });
+  }
+  document.addEventListener('click', (e) => {
+    if (!isVaultSourceOpen) return;
+    if (vaultSourceWrap && e.target instanceof Element && vaultSourceWrap.contains(e.target)) {
+      return;
+    }
+    setVaultSourceOpen(false);
+  });
+
   if (vaultTrashBtn) {
     vaultTrashBtn.addEventListener('click', () => setTrashOpen(true));
   }
@@ -676,6 +766,11 @@
     if (e.key === 'Escape' && isTrashOpen) {
       e.preventDefault();
       setTrashOpen(false);
+      return;
+    }
+    if (e.key === 'Escape' && isVaultSourceOpen) {
+      e.preventDefault();
+      setVaultSourceOpen(false);
     }
   });
   for (const btn of themeButtons) {
