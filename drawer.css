@@ -29,6 +29,8 @@
 /* Cinema Slate (Default — Fullscreen) */
 .wb-root[data-theme="slate"] {
   --bg-drawer: rgba(20, 20, 22, 0.88);
+  --bg-chrome: #1F1F24;
+  --bg-logo: #2C2C33;
   --bg-card: #1E1E22;
   --border: #2E2E34;
   --text-primary: #F5F5F4;
@@ -44,17 +46,19 @@
   --border-user-msg: rgba(249, 115, 22, 0.3);
   --bg-toast: rgba(24, 24, 27, 0.94);
   --text-on-accent: #FFFFFF;
-  --shadow-drawer: -12px 0 36px rgba(0, 0, 0, 0.45);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04);
   --shadow-floating: 0 18px 44px rgba(0, 0, 0, 0.5), 0 4px 14px rgba(0, 0, 0, 0.3);
   --scrollbar-thumb: rgba(255, 255, 255, 0.16);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
 }
 
-/* Warm Paper (Light Mode) */
+/* Warm Alabaster (Light Mode) */
 .wb-root[data-theme="paper"] {
-  --bg-drawer: rgba(250, 248, 245, 0.94);
+  --bg-drawer: rgba(245, 242, 235, 0.82);
+  --bg-chrome: #EBE6DC;
+  --bg-logo: #F7F4ED;
   --bg-card: #FFFFFF;
-  --border: #E8E4DC;
+  --border: #DCD5C9;
   --text-primary: #1C1917;
   --text-secondary: #78716C;
   --accent: #EA580C;
@@ -68,7 +72,7 @@
   --border-user-msg: #FED7AA;
   --bg-toast: rgba(28, 25, 23, 0.92);
   --text-on-accent: #FFFFFF;
-  --shadow-drawer: -12px 0 36px rgba(28, 25, 23, 0.14);
+  --shadow-card: 0 1px 3px rgba(28, 25, 23, 0.07);
   --shadow-floating: 0 18px 44px rgba(28, 25, 23, 0.18), 0 4px 14px rgba(28, 25, 23, 0.08);
   --scrollbar-thumb: rgba(28, 25, 23, 0.18);
   --scrollbar-thumb-hover: rgba(28, 25, 23, 0.3);
@@ -95,10 +99,18 @@
   transform: translateX(calc(100% + 24px));
   opacity: 0;
   transition:
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 180ms ease;
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease,
+    top 340ms cubic-bezier(0.22, 1, 0.36, 1),
+    bottom 340ms cubic-bezier(0.22, 1, 0.36, 1);
   color: var(--text-primary);
   overflow: hidden;
+}
+
+/* First-open condensed state: header and footer meet in the middle, then expand outward */
+.wb-root.wb-intro-condensed .wb-drawer {
+  top: calc(50% - 71px);
+  bottom: calc(50% - 71px);
 }
 
 .wb-root.wb-open .wb-drawer {
@@ -115,16 +127,31 @@
   justify-content: space-between;
   gap: 8px;
   padding: 12px 14px;
+  background: var(--bg-chrome);
   border-bottom: 1px solid var(--border);
 }
 
-.wb-bible-badge {
+.wb-context-wrap {
+  position: relative;
+  min-width: 0;
+  height: 32px;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+}
+
+.wb-bible-badge {
+  appearance: none;
+  border: 2px solid transparent;
+  font-family: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
-  padding: 4px 10px;
-  border-radius: 999px;
+  height: 32px;
+  max-width: 210px;
+  padding: 0 10px 0 0;
+  border-radius: 9px;
   background: var(--token-highlight-bg);
   color: var(--token-highlight-text);
   font-size: 12px;
@@ -134,14 +161,245 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    background-color 180ms ease,
+    max-width 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding-right 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    gap 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0s linear 0ms;
+}
+
+.wb-bible-badge:hover,
+.wb-bible-badge:focus-visible {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--token-highlight-bg);
+  outline: none;
+}
+
+.wb-bible-badge.wb-menu-open {
+  max-width: 32px;
+  padding-right: 0;
+  gap: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    background-color 180ms ease,
+    max-width 150ms cubic-bezier(0.4, 0, 0.2, 1),
+    padding-right 150ms cubic-bezier(0.4, 0, 0.2, 1),
+    gap 150ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 0s linear 160ms;
+}
+
+.wb-bible-badge.wb-badge-minimal {
+  max-width: 32px;
+  padding: 0;
+  border: 2px solid var(--border);
+  background: var(--bg-logo);
+  border-radius: 9px;
+  gap: 0;
+}
+
+.wb-bible-badge.wb-badge-minimal:hover,
+.wb-bible-badge.wb-badge-minimal:focus-visible,
+.wb-bible-badge.wb-badge-minimal.wb-menu-open {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--token-highlight-bg);
+}
+
+.wb-badge-logo {
+  display: block;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  padding: 2px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--bg-logo);
+  object-fit: contain;
+}
+
+.wb-bible-badge:not(.wb-badge-minimal) .wb-badge-logo {
+  border-right: 0;
+  box-shadow: inset -1px 0 0 var(--border);
+  border-radius: 7px 0 0 7px;
 }
 
 .wb-bible-dot {
+  display: none;
+}
+
+/* Quick Context Switcher — Stage 1: list expands sideways from bear, Stage 2: only list drops down */
+.wb-context-menu {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 0;
+  z-index: 30;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0s linear 270ms, visibility 0s linear 270ms;
+}
+
+.wb-context-menu.wb-context-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 0s linear 140ms, visibility 0s linear 140ms;
+}
+
+.wb-root.wb-intro-condensed .wb-bible-badge {
+  transition: none;
+}
+
+.wb-root.wb-intro-condensed .wb-context-menu {
+  display: none;
+}
+
+.wb-context-logo-btn {
+  position: relative;
+  z-index: 2;
+  flex-shrink: 0;
+  appearance: none;
+  background: var(--bg-logo);
+  border: 2px solid var(--accent);
+  border-right: 0;
+  border-radius: 9px 0 0 9px;
+  box-shadow: inset -1px 0 0 var(--border);
+  width: 30px;
+  height: 32px;
+  padding: 2px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wb-context-logo-btn img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  display: block;
+}
+
+.wb-context-list {
+  position: relative;
+  z-index: 1;
+  margin-left: -2px;
+  flex-shrink: 0;
+  width: 0;
+  max-height: 32px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 2px 3px 2px 4px;
+  border-radius: 0 9px 9px 9px;
+  background: var(--bg-logo);
+  border: 2px solid var(--accent);
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.26);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overscroll-behavior: contain;
+  transition:
+    max-height 150ms cubic-bezier(0.22, 1, 0.36, 1) 0ms,
+    width 160ms cubic-bezier(0.22, 1, 0.36, 1) 110ms;
+}
+
+.wb-context-menu.wb-context-open .wb-context-list {
+  width: 194px;
+  max-height: 108px;
+  transition:
+    width 200ms cubic-bezier(0.22, 1, 0.36, 1) 150ms,
+    max-height 200ms cubic-bezier(0.22, 1, 0.36, 1) 330ms;
+}
+
+.wb-context-list::-webkit-scrollbar,
+.wb-buffer-panel::-webkit-scrollbar,
+.wb-settings-sheet::-webkit-scrollbar {
+  width: 5px;
+}
+
+.wb-context-list::-webkit-scrollbar-button,
+.wb-body::-webkit-scrollbar-button,
+.wb-buffer-panel::-webkit-scrollbar-button,
+.wb-settings-sheet::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.wb-context-list::-webkit-scrollbar-track,
+.wb-buffer-panel::-webkit-scrollbar-track,
+.wb-settings-sheet::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 4px 0;
+}
+
+.wb-context-list::-webkit-scrollbar-thumb,
+.wb-buffer-panel::-webkit-scrollbar-thumb,
+.wb-settings-sheet::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 999px;
+}
+
+.wb-context-list::-webkit-scrollbar-thumb:hover,
+.wb-buffer-panel::-webkit-scrollbar-thumb:hover,
+.wb-settings-sheet::-webkit-scrollbar-thumb:hover {
+  background: var(--accent);
+}
+
+.wb-context-item {
+  flex-shrink: 0;
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: left;
+  padding: 6px 9px;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.wb-context-item:hover {
+  background: var(--bg-hover);
+}
+
+.wb-context-item.wb-selected {
+  background: var(--token-highlight-bg);
+  color: var(--token-highlight-text);
+}
+
+.wb-context-item-dot {
   flex-shrink: 0;
   width: 6px;
   height: 6px;
   border-radius: 50%;
+  background: transparent;
+}
+
+.wb-context-item.wb-selected .wb-context-item-dot {
   background: var(--accent);
+}
+
+.wb-context-item-name {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .wb-header-actions {
@@ -210,13 +468,22 @@
   flex: 1 1 auto;
   overflow-y: auto;
   overflow-x: hidden;
+  scrollbar-gutter: stable;
   padding: 16px 14px 20px;
   display: flex;
   flex-direction: column;
   gap: 14px;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) transparent;
+  transition: opacity 220ms ease 80ms;
+}
+
+.wb-root.wb-intro-condensed .wb-body {
+  opacity: 0;
+  visibility: hidden;
+  overflow: hidden;
+  padding-top: 0;
+  padding-bottom: 0;
+  transition: none;
 }
 
 .wb-body::-webkit-scrollbar {
@@ -266,7 +533,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  box-shadow: var(--shadow-card);
 }
 
 .wb-ru-line {
@@ -614,8 +881,7 @@
   border-top: 1px solid var(--border);
   max-height: 190px;
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) transparent;
+  overscroll-behavior: contain;
 }
 
 .wb-buffer-panel[hidden] {
@@ -712,6 +978,7 @@
   max-width: 96%;
   background: var(--bg-card);
   border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
   color: var(--text-primary);
 }
 
@@ -851,6 +1118,7 @@
 .wb-footer {
   flex-shrink: 0;
   padding: 10px 14px 12px;
+  background: var(--bg-chrome);
   border-top: 1px solid var(--border);
   display: flex;
   flex-direction: column;
@@ -1056,8 +1324,9 @@
   backdrop-filter: blur(2px);
   -webkit-backdrop-filter: blur(2px);
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
-  transition: opacity 180ms ease;
+  transition: opacity 180ms ease, visibility 0s linear 180ms;
   z-index: 10;
 }
 
@@ -1067,7 +1336,9 @@
 
 .wb-settings-backdrop.wb-settings-open {
   opacity: 1;
+  visibility: visible;
   pointer-events: auto;
+  transition: opacity 180ms ease, visibility 0s linear 0s;
 }
 
 .wb-settings-sheet {
@@ -1078,6 +1349,7 @@
   max-height: 82%;
   overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior: contain;
   padding: 12px 14px 14px;
   display: flex;
   flex-direction: column;
@@ -1088,17 +1360,29 @@
   box-shadow: 0 14px 32px rgba(0, 0, 0, 0.32);
   transform: translateY(-104%);
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease,
+    visibility 0s linear 200ms;
   z-index: 11;
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 .wb-settings-sheet.wb-settings-open {
   transform: translateY(0);
   opacity: 1;
+  visibility: visible;
   pointer-events: auto;
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease,
+    visibility 0s linear 0s;
+}
+
+.wb-root.wb-intro-condensed .wb-settings-backdrop,
+.wb-root.wb-intro-condensed .wb-settings-sheet {
+  display: none;
 }
 
 .wb-settings-section {
@@ -1120,6 +1404,73 @@
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--text-secondary);
+}
+
+.wb-settings-label-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wb-help-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.wb-help-icon {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: help;
+  user-select: none;
+  padding: 0;
+  transition: border-color 120ms ease, color 120ms ease;
+}
+
+.wb-help-wrap:hover .wb-help-icon,
+.wb-help-icon:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+  outline: none;
+}
+
+.wb-help-tooltip {
+  position: absolute;
+  left: -10px;
+  bottom: calc(100% + 7px);
+  width: 240px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.2);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 1.45;
+  text-transform: none;
+  letter-spacing: normal;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 140ms ease, transform 140ms ease;
+  z-index: 20;
+}
+
+.wb-help-wrap:hover .wb-help-tooltip,
+.wb-help-wrap:focus-within .wb-help-tooltip {
+  opacity: 1;
+  transform: translateY(0);
 }
 
 .wb-settings-theme-grid {
@@ -1202,6 +1553,10 @@
   color: var(--text-secondary);
 }
 
+.wb-secret-input {
+  -webkit-text-security: disc;
+}
+
 .wb-settings-textarea {
   resize: vertical;
   min-height: 92px;
@@ -1272,6 +1627,10 @@
   font-size: 11px;
   line-height: 1.35;
   color: var(--text-secondary);
+}
+
+.wb-settings-status:empty {
+  display: none;
 }
 
 .wb-settings-status.wb-status-ok {
