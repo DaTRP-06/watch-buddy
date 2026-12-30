@@ -3,13 +3,16 @@
 
   const Store = globalThis.WatchBuddyStorage;
 
-  const STARTER_BIBLE_TEMPLATE = `## Premise, Factions & Glossary
+  const STARTER_BIBLE_TEMPLATE = `## Premise & Setting
 - 
 
-## Current Plot State
+## Characters & Factions
 - 
 
-## Friction Log
+## Episode Log
+- 
+
+## Dub Glossary & Recurring Terms
 - `;
 
   const body = document.body;
@@ -30,7 +33,9 @@
   const bibleDeleteBtn = document.getElementById('bible-delete-btn');
   const bibleEditor = document.getElementById('bible-editor');
   const bibleNameInput = document.getElementById('bible-name-input');
+  const bibleEpisodeInput = document.getElementById('bible-episode-input');
   const bibleContentInput = document.getElementById('bible-content-input');
+  const bibleUndoWrapBtn = document.getElementById('bible-undo-wrap-btn');
   const bibleCancelBtn = document.getElementById('bible-cancel-btn');
   const bibleSaveBtn = document.getElementById('bible-save-btn');
   const bibleStatus = document.getElementById('bible-status');
@@ -471,7 +476,10 @@
 
     const active = state.showBibles.find((b) => b.id === state.activeBibleId);
     if (active) {
-      setStatus(bibleStatus, `Active: ${active.name}`);
+      const label = active.currentEpisode
+        ? `Active: ${active.name} · ${active.currentEpisode}`
+        : `Active: ${active.name}`;
+      setStatus(bibleStatus, label);
     } else {
       setStatus(bibleStatus, 'Using General Russian mode.');
     }
@@ -480,17 +488,22 @@
   function closeEditor() {
     editingBibleId = null;
     bibleEditor.hidden = true;
+    if (bibleUndoWrapBtn) bibleUndoWrapBtn.hidden = true;
   }
 
   function openEditor(bible) {
     if (bible) {
       editingBibleId = bible.id;
       bibleNameInput.value = bible.name;
+      if (bibleEpisodeInput) bibleEpisodeInput.value = bible.currentEpisode || '';
       bibleContentInput.value = bible.content;
+      if (bibleUndoWrapBtn) bibleUndoWrapBtn.hidden = !bible.previousContent;
     } else {
       editingBibleId = '';
       bibleNameInput.value = '';
+      if (bibleEpisodeInput) bibleEpisodeInput.value = '';
       bibleContentInput.value = STARTER_BIBLE_TEMPLATE;
+      if (bibleUndoWrapBtn) bibleUndoWrapBtn.hidden = true;
     }
     bibleEditor.hidden = false;
     bibleNameInput.focus();
@@ -1362,10 +1375,24 @@
     setStatus(bibleStatus, `Deleted "${active.name}".`);
   });
 
+  if (bibleUndoWrapBtn) {
+    bibleUndoWrapBtn.addEventListener('click', async () => {
+      if (!editingBibleId) return;
+      const result = await Store.undoLastWrap(editingBibleId);
+      if (!result?.restored || !result.bible) return;
+      if (bibleEpisodeInput) bibleEpisodeInput.value = result.bible.currentEpisode || '';
+      bibleContentInput.value = result.bible.content || '';
+      bibleUndoWrapBtn.hidden = true;
+      await refreshFromStorage();
+      setStatus(bibleStatus, 'Restored previous Show Bible.', 'ok');
+    });
+  }
+
   bibleCancelBtn.addEventListener('click', closeEditor);
 
   bibleSaveBtn.addEventListener('click', async () => {
     const name = bibleNameInput.value.trim();
+    const currentEpisode = bibleEpisodeInput ? bibleEpisodeInput.value.trim() : '';
     const content = bibleContentInput.value;
     if (!name) {
       setStatus(bibleStatus, 'Please enter a Saved Context title.', 'error');
@@ -1376,6 +1403,7 @@
       const saved = await Store.upsertShowBible({
         id: editingBibleId || '',
         name,
+        currentEpisode,
         content
       });
       closeEditor();

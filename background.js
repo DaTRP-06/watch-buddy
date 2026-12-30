@@ -403,10 +403,17 @@ async function handleDictLookup(rawWord) {
 // Phase 4: Gemini API, Screenshot Stripping, Episode Sessions & Wrap Episode
 // ---------------------------------------------------------------------------
 function buildSystemInstruction(activeBible) {
-  const bibleBlock = activeBible
-    ? `# ${activeBible.name}\n\n${activeBible.content || '(No notes yet.)'}`
-    : 'General Russian — casual/general mode';
-  return SYSTEM_INSTRUCTION_TEMPLATE.replace('{{SHOW_BIBLE_OR_GENERAL_MODE}}', bibleBlock);
+  if (!activeBible) {
+    return SYSTEM_INSTRUCTION_TEMPLATE.replace(
+      '{{SHOW_BIBLE_OR_GENERAL_MODE}}',
+      'General Russian — casual/general mode'
+    );
+  }
+
+  const episodeLabel = String(activeBible.currentEpisode || '').trim() || 'this episode';
+  const spoilerCeiling = `SPOILER CEILING: The user is currently watching ${episodeLabel}. You may use your knowledge of the series ONLY up through this point. NEVER reveal, hint at, or foreshadow plot twists, character deaths, betrayals, or backstories revealed in later episodes.`;
+  const bibleBlock = `# ${activeBible.name}\n\n${activeBible.content || '(No notes yet.)'}`;
+  return `${spoilerCeiling}\n\n${SYSTEM_INSTRUCTION_TEMPLATE.replace('{{SHOW_BIBLE_OR_GENERAL_MODE}}', bibleBlock)}`;
 }
 
 function captureTabScreenshot(sender) {
@@ -597,6 +604,12 @@ async function handleGeminiAsk(message, sender) {
   };
 }
 
+function stripOuterMarkdownFences(raw) {
+  const trimmed = String(raw || '').trim();
+  const fenced = trimmed.match(/^```(?:markdown|md)?\s*\n([\s\S]*?)\n```$/i);
+  return fenced ? fenced[1].trim() : trimmed;
+}
+
 async function handleGeminiWrapEpisode(message, sender) {
   const settings = await Store.getSettings();
   if (!settings.apiKey) {
@@ -606,8 +619,9 @@ async function handleGeminiWrapEpisode(message, sender) {
     };
   }
 
-  const activeBible = settings.activeBibleId
-    ? settings.showBibles.find((b) => b.id === settings.activeBibleId) || null
+  const targetBibleId = String(message?.bibleId || settings.activeBibleId || '').trim();
+  const activeBible = targetBibleId
+    ? settings.showBibles.find((b) => b.id === targetBibleId) || null
     : null;
 
   if (!activeBible) {
@@ -617,36 +631,72 @@ async function handleGeminiWrapEpisode(message, sender) {
     };
   }
 
-  const episodeKey = Store.normalizeEpisodeUrl(sender?.tab?.url || message.tabUrl || '');
-  const session = await Store.getEpisodeSession(episodeKey);
-  const recentBlock = formatRecentSubtitles(message.recentSubtitles);
+  const episodeUrl = Store.normalizeEpisodeUrl(
+    message?.pageUrl || sender?.tab?.url || message?.tabUrl || ''
+  );
+  const rawTurns = Array.isArray(message?.chatHistory)
+    ? message.chatHistory
+    : (await Store.getEpisodeSession(episodeUrl)).turns;
+  const rawTranscript =
+    typeof message?.transcript === 'string' && message.transcript.trim()
+      ? message.transcript.trim().slice(0, 60000)
+      : formatRecentSubtitles(message?.recentSubtitles);
 
-  if (session.turns.length === 0 && recentBlock === '(none captured)') {
+  if (rawTurns.length === 0 && (!rawTranscript || rawTranscript === '(none captured)')) {
     return {
       ok: false,
       error: 'No episode Q&A or subtitles captured yet.'
     };
   }
 
-  const qaLog = session.turns.length
-    ? session.turns
-        .map((t) => `${t.role === 'user' ? 'User' : 'Assistant'}: ${t.text}`)
+  const wrappedEpisode =
+    typeof message?.currentEpisode === 'string'
+      ? message.currentEpisode.trim()
+      : String(activeBible.currentEpisode || '').trim();
+
+  const qaLog = rawTurns.length
+    ? rawTurns
+        .map((t) => {
+          const who = t?.role === 'user' ? 'User' : 'Assistant';
+          const body = typeof t?.text === 'string' ? t.text : String(t?.content || '');
+          return body ? `${who}: ${body}` : '';
+        })
+        .filter(Boolean)
         .join('\n')
     : '(No questions asked in this episode.)';
 
-  const wrapSystem = `You maintain concise, strictly spoiler-free Markdown Saved Context notes for a Russian language learner.
-Return ONLY the updated Saved Context Markdown (no surrounding code fences, no preamble).
-Keep these sections:
-## Premise, Factions & Glossary
-## Current Plot State
-## Friction Log
-Preserve existing facts, update Current Plot State concisely with only what appeared in the provided episode log/subtitles (never invent or spoil future events), and add newly asked grammar/idioms/vocab patterns to Friction Log without duplicates.`;
+  const forceWrap = Boolean(message?.forceWrap);
+  const episodeContextLabel = wrappedEpisode || 'this episode';
+  const mismatchGuardBlock = forceWrap
+    ? ''
+    : `MISMATCH PRE-CHECK (run BEFORE rewriting):
+First check whether the episode transcript plausibly belongs to the active Show Bible ("${activeBible.name}").
+- BE PERMISSIVE: episodes focused entirely on side characters, flashbacks, perspective shifts, dream sequences, or missing the main protagonist are COMPLETELY VALID — do NOT flag them.
+- ONLY abort on glaring, unmistakable mismatches (for example: a completely different franchise or genre, or a real-world YouTube vlog/podcast/tutorial when the Show Bible is a fictional series).
+- If glaringly mismatched, do NOT rewrite the Show Bible; instead respond STRICTLY with a single line:
+MISMATCH: <short 1-sentence reason>
+
+`;
+
+  const wrapSystem = `${mismatchGuardBlock}You maintain concise, strictly spoiler-free Markdown Show Bibles for a Russian language learner.
+SPOILER CEILING: Consolidate ONLY events revealed up through ${episodeContextLabel} using the provided Show Bible, transcript, and Q&A log. NEVER invent, reveal, hint at, or foreshadow future plot twists, character deaths, betrayals, or later backstories.
+
+Return ONLY the updated Show Bible Markdown (no surrounding code fences, no preamble).
+CONSOLIDATE IN PLACE — do NOT blindly append paragraphs. Keep the entire Show Bible compact (under ~1,200 words) with these exact sections:
+## Premise & Setting
+(1–2 sentences; keep unchanged unless a major world shift occurred.)
+## Characters & Factions
+(Update existing entries in place when new backstories or allegiances are revealed; add newly introduced important characters.)
+## Episode Log
+(Add 2–3 tight bullet points for ${episodeContextLabel}; compress older episode summaries if the file grows long.)
+## Dub Glossary & Recurring Terms
+(Add notable Russian names, military/world terms, or recurring vocab/idioms from the episode or Q&As without duplicates.)`;
 
   const wrapPrompt = [
-    `EXISTING SAVED CONTEXT (${activeBible.name}):\n${activeBible.content || '(empty)'}`,
+    `EXISTING SHOW BIBLE (${activeBible.name}${wrappedEpisode ? ` · ${wrappedEpisode}` : ''}):\n${activeBible.content || '(empty)'}`,
+    `EPISODE TRANSCRIPT (${episodeContextLabel}):\n${rawTranscript}`,
     `EPISODE Q&A LOG:\n${qaLog}`,
-    `RECENT CAPTURED SUBTITLES:\n${recentBlock}`,
-    'Update the Saved Context Markdown for the next episode.'
+    `Consolidate and update the Show Bible Markdown in place for after ${episodeContextLabel}.`
   ].join('\n\n');
 
   const updatedMarkdown = await callGeminiGenerateContent({
@@ -656,15 +706,40 @@ Preserve existing facts, update Current Plot State concisely with only what appe
     contents: [{ role: 'user', parts: [{ text: wrapPrompt }] }]
   });
 
+  const cleanMarkdown = stripOuterMarkdownFences(updatedMarkdown);
+  if (!forceWrap) {
+    const mismatchMatch = cleanMarkdown.match(/^MISMATCH\s*:\s*(.+)$/im);
+    if (mismatchMatch && /^MISMATCH\s*:/i.test(cleanMarkdown.trim())) {
+      const reason = mismatchMatch[1].trim() || 'Transcript does not seem to match this Show Bible.';
+      return {
+        ok: true,
+        status: 'mismatch',
+        bibleName: activeBible.name,
+        reason
+      };
+    }
+  }
+
+  const nextEpisode = Store.incrementEpisodeLabel(wrappedEpisode);
+  const nextWrappedUrls = (Array.isArray(activeBible.wrappedUrls) ? activeBible.wrappedUrls : [])
+    .concat(episodeUrl ? [episodeUrl] : []);
+
   const saved = await Store.upsertShowBible({
     id: activeBible.id,
     name: activeBible.name,
-    content: updatedMarkdown.trim()
+    content: cleanMarkdown,
+    previousContent: activeBible.content || '',
+    previousEpisode: wrappedEpisode,
+    currentEpisode: nextEpisode,
+    wrappedUrls: nextWrappedUrls
   });
 
   return {
     ok: true,
-    bibleName: saved?.name || activeBible.name
+    bibleName: saved?.name || activeBible.name,
+    wrappedEpisode,
+    nextEpisode,
+    episodeUrl
   };
 }
 
@@ -1790,7 +1865,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  if (message.type === 'GEMINI_WRAP_EPISODE') {
+  if (message.type === 'WRAP_EPISODE' || message.type === 'GEMINI_WRAP_EPISODE') {
     handleGeminiWrapEpisode(message, sender)
       .then((result) => sendResponse(result))
       .catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));

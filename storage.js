@@ -7,6 +7,7 @@
   const MAX_EPISODE_SESSIONS = 20;
   const MAX_SESSION_TURNS = 40; // 20 user + model Q&A pairs
   const MAX_TRASH_ITEMS = 100;
+  const MAX_WRAPPED_URLS = 50;
 
   const DEFAULT_ANKI_SETTINGS = {
     url: 'http://127.0.0.1:8765',
@@ -121,6 +122,35 @@
     return preset || DEFAULT_MODEL;
   }
 
+  function sanitizeWrappedUrls(list) {
+    if (!Array.isArray(list)) return [];
+    const seen = new Set();
+    const cleaned = [];
+    for (const rawUrl of list) {
+      if (typeof rawUrl !== 'string' || !rawUrl.trim()) continue;
+      const norm = normalizeEpisodeUrl(rawUrl);
+      if (!norm || seen.has(norm)) continue;
+      seen.add(norm);
+      cleaned.push(norm);
+    }
+    return cleaned.slice(-MAX_WRAPPED_URLS);
+  }
+
+  function incrementEpisodeLabel(label) {
+    const trimmed = String(label || '').trim();
+    if (!trimmed) return '';
+    const match = trimmed.match(/^(.*?)(\d+)$/);
+    if (!match) return trimmed;
+    const prefix = match[1];
+    const digits = match[2];
+    const nextNum = String(Number(digits) + 1);
+    const padded =
+      digits.length > 1 && digits.startsWith('0')
+        ? nextNum.padStart(digits.length, '0')
+        : nextNum;
+    return `${prefix}${padded}`;
+  }
+
   function sanitizeShowBibles(list) {
     if (!Array.isArray(list)) return [];
     return list
@@ -129,6 +159,10 @@
         id: item.id,
         name: item.name.trim() || 'Untitled Show',
         content: typeof item.content === 'string' ? item.content : '',
+        currentEpisode: typeof item.currentEpisode === 'string' ? item.currentEpisode.trim() : '',
+        wrappedUrls: sanitizeWrappedUrls(item.wrappedUrls),
+        previousContent: typeof item.previousContent === 'string' ? item.previousContent : '',
+        previousEpisode: typeof item.previousEpisode === 'string' ? item.previousEpisode.trim() : '',
         updatedAt: Number.isFinite(item.updatedAt) ? item.updatedAt : Date.now()
       }));
   }
@@ -204,7 +238,15 @@
     return `sb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
   }
 
-  async function upsertShowBible({ id, name, content }) {
+  async function upsertShowBible({
+    id,
+    name,
+    content,
+    currentEpisode,
+    wrappedUrls,
+    previousContent,
+    previousEpisode
+  }) {
     const settings = await getSettings();
     const list = settings.showBibles.slice();
     const cleanName = String(name || '').trim() || 'Untitled Show';
@@ -215,10 +257,29 @@
     const existingIdx = savedId ? list.findIndex((b) => b.id === savedId) : -1;
 
     if (existingIdx >= 0) {
+      const existing = list[existingIdx];
       list[existingIdx] = {
-        ...list[existingIdx],
+        ...existing,
         name: cleanName,
         content: cleanContent,
+        currentEpisode:
+          currentEpisode !== undefined
+            ? String(currentEpisode || '').trim()
+            : existing.currentEpisode || '',
+        wrappedUrls:
+          wrappedUrls !== undefined
+            ? sanitizeWrappedUrls(wrappedUrls)
+            : sanitizeWrappedUrls(existing.wrappedUrls),
+        previousContent:
+          previousContent !== undefined
+            ? typeof previousContent === 'string'
+              ? previousContent
+              : ''
+            : existing.previousContent || '',
+        previousEpisode:
+          previousEpisode !== undefined
+            ? String(previousEpisode || '').trim()
+            : existing.previousEpisode || '',
         updatedAt: now
       };
     } else {
@@ -227,6 +288,13 @@
         id: savedId,
         name: cleanName,
         content: cleanContent,
+        currentEpisode: currentEpisode !== undefined ? String(currentEpisode || '').trim() : '',
+        wrappedUrls: wrappedUrls !== undefined ? sanitizeWrappedUrls(wrappedUrls) : [],
+        previousContent:
+          previousContent !== undefined && typeof previousContent === 'string'
+            ? previousContent
+            : '',
+        previousEpisode: previousEpisode !== undefined ? String(previousEpisode || '').trim() : '',
         updatedAt: now
       });
     }
@@ -237,6 +305,31 @@
     });
 
     return list.find((b) => b.id === savedId) || null;
+  }
+
+  async function undoLastWrap(id) {
+    if (!id) return { restored: false, bible: null };
+    const settings = await getSettings();
+    const list = settings.showBibles.slice();
+    const idx = list.findIndex((b) => b.id === id);
+    if (idx < 0) return { restored: false, bible: null };
+
+    const target = list[idx];
+    if (!target.previousContent) {
+      return { restored: false, bible: target };
+    }
+
+    const updated = {
+      ...target,
+      content: target.previousContent,
+      currentEpisode: target.previousEpisode,
+      previousContent: '',
+      previousEpisode: '',
+      updatedAt: Date.now()
+    };
+    list[idx] = updated;
+    await storageSet({ [KEYS.SHOW_BIBLES]: list });
+    return { restored: true, bible: updated };
   }
 
   async function deleteShowBible(id) {
@@ -766,7 +859,9 @@
     saveSettings,
     getActiveShowBible,
     upsertShowBible,
+    undoLastWrap,
     deleteShowBible,
+    incrementEpisodeLabel,
     getEpisodeSession,
     saveEpisodeSession,
     clearEpisodeSession,

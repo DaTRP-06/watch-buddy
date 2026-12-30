@@ -142,96 +142,115 @@
 }
 
 .wb-bible-badge {
-  appearance: none;
-  border: 2px solid transparent;
-  font-family: inherit;
-  cursor: pointer;
   display: inline-flex;
-  align-items: center;
-  gap: 8px;
+  align-items: stretch;
   min-width: 0;
   height: 32px;
   max-width: 184px;
-  padding: 0 10px 0 0;
   border-radius: 9px;
+  overflow: hidden;
+  transition:
+    max-width 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0s linear 0ms;
+}
+
+.wb-bible-badge.wb-menu-open {
+  max-width: 32px;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    max-width 150ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 0s linear 160ms;
+}
+
+.wb-bible-badge.wb-badge-minimal {
+  max-width: 32px;
+}
+
+.wb-bear-half {
+  appearance: none;
+  position: relative;
+  z-index: 2;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  padding: 2px;
+  border: 0;
+  border-radius: 9px 0 0 9px;
+  background: var(--bg-logo);
+  box-shadow: inset 0 0 0 1px var(--border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: box-shadow 140ms ease, background-color 140ms ease;
+}
+
+.wb-bible-badge.wb-badge-minimal .wb-bear-half {
+  border-radius: 9px;
+  box-shadow: inset 0 0 0 2px var(--border);
+}
+
+.wb-bear-half:hover,
+.wb-bear-half:focus-visible,
+.wb-bible-badge.wb-menu-open .wb-bear-half {
+  box-shadow: inset 0 0 0 2px var(--accent);
+  outline: none;
+}
+
+.wb-title-half {
+  appearance: none;
+  position: relative;
+  z-index: 1;
+  font-family: inherit;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px 0 9px;
+  border: 0;
+  border-radius: 0 9px 9px 0;
   background: var(--token-highlight-bg);
   color: var(--token-highlight-text);
   font-size: 12px;
   font-weight: 600;
   line-height: 1.2;
   letter-spacing: 0.01em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  transition:
-    border-color 140ms ease,
-    box-shadow 140ms ease,
-    background-color 180ms ease,
-    max-width 200ms cubic-bezier(0.22, 1, 0.36, 1),
-    padding-right 200ms cubic-bezier(0.22, 1, 0.36, 1),
-    gap 200ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0s linear 0ms;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  box-shadow: inset 1px 0 0 var(--border);
+  transition: box-shadow 140ms ease, background-color 140ms ease, opacity 120ms ease;
 }
 
-.wb-bible-badge:hover,
-.wb-bible-badge:focus-visible {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--token-highlight-bg);
-  outline: none;
-}
-
-.wb-bible-badge.wb-menu-open {
-  max-width: 32px;
-  padding-right: 0;
-  gap: 0;
+.wb-bible-badge.wb-badge-minimal .wb-title-half {
   opacity: 0;
   pointer-events: none;
-  transition:
-    border-color 140ms ease,
-    box-shadow 140ms ease,
-    background-color 180ms ease,
-    max-width 150ms cubic-bezier(0.4, 0, 0.2, 1),
-    padding-right 150ms cubic-bezier(0.4, 0, 0.2, 1),
-    gap 150ms cubic-bezier(0.4, 0, 0.2, 1),
-    opacity 0s linear 160ms;
 }
 
-.wb-bible-badge.wb-badge-minimal {
-  max-width: 32px;
-  padding: 0;
-  border: 2px solid var(--border);
-  background: var(--bg-logo);
-  border-radius: 9px;
-  gap: 0;
+.wb-title-half-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.wb-bible-badge.wb-badge-minimal:hover,
-.wb-bible-badge.wb-badge-minimal:focus-visible,
-.wb-bible-badge.wb-badge-minimal.wb-menu-open {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--token-highlight-bg);
+.wb-title-half:hover,
+.wb-title-half:focus-visible,
+.wb-title-half.wb-active {
+  z-index: 3;
+  box-shadow: inset 0 0 0 2px var(--accent);
+  outline: none;
 }
 
 .wb-badge-logo {
   display: block;
   flex-shrink: 0;
-  width: 28px;
-  height: 28px;
-  padding: 2px;
+  width: 24px;
+  height: 24px;
   border: 0;
-  border-radius: 7px;
-  background: var(--bg-logo);
+  border-radius: 6px;
+  background: transparent;
   object-fit: contain;
-}
-
-.wb-bible-badge:not(.wb-badge-minimal) .wb-badge-logo {
-  border-right: 0;
-  box-shadow: inset -1px 0 0 var(--border);
-  border-radius: 7px 0 0 7px;
-}
-
-.wb-bible-dot {
-  display: none;
 }
 
 /* Quick Context Switcher — Stage 1: list expands sideways from bear, Stage 2: only list drops down */
@@ -430,6 +449,101 @@
 .wb-icon-btn:hover {
   background: var(--bg-hover);
   color: var(--text-primary);
+}
+
+.wb-wrap-btn {
+  position: relative;
+}
+
+.wb-wrap-btn[hidden] {
+  display: none;
+}
+
+.wb-wrap-btn.wb-wrap-nudge::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 0 1.5px var(--bg-chrome);
+  pointer-events: none;
+}
+
+.wb-wrap-btn.wb-wrap-armed {
+  border-color: var(--accent);
+  background: var(--token-highlight-bg);
+  color: var(--accent);
+  box-shadow: 0 0 0 2px var(--token-highlight-bg);
+}
+
+.wb-mismatch-banner {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  right: 10px;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--accent);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-floating);
+}
+
+.wb-mismatch-banner[hidden] {
+  display: none;
+}
+
+.wb-mismatch-text {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-primary);
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.wb-mismatch-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.wb-mismatch-force-btn {
+  appearance: none;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  padding: 4px 8px;
+  background: var(--accent);
+  color: var(--text-on-accent);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.wb-mismatch-force-btn:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.wb-mismatch-close {
+  width: 22px;
+  height: 22px;
+}
+
+.wb-mismatch-close svg {
+  width: 12px;
+  height: 12px;
 }
 
 .wb-icon-btn:focus-visible {
@@ -1318,6 +1432,275 @@
   }
 }
 
+/* Show Notebook pull-down overlay sheet (mirrors Settings backdrop & slide animation) */
+.wb-notebook-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.36);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 240ms ease, visibility 0s linear 240ms;
+  z-index: 10;
+}
+
+.wb-root[data-theme="paper"] .wb-notebook-backdrop {
+  background: rgba(28, 25, 23, 0.22);
+}
+
+.wb-notebook-backdrop.wb-notebook-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 240ms ease, visibility 0s linear 0s;
+}
+
+.wb-notebook-sheet {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  max-height: 82%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: 14px 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--bg-card);
+  border-bottom: 1px solid var(--border);
+  border-radius: 0 0 14px 14px;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.32);
+  transform: translateY(-104%);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    transform 260ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 140ms ease 120ms,
+    visibility 0s linear 260ms;
+  z-index: 11;
+}
+
+.wb-notebook-sheet::-webkit-scrollbar {
+  width: 5px;
+}
+
+.wb-notebook-sheet::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.wb-notebook-sheet::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 999px;
+}
+
+.wb-notebook-sheet::-webkit-scrollbar-thumb:hover {
+  background: var(--accent);
+}
+
+.wb-notebook-sheet.wb-notebook-open {
+  transform: translateY(0);
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease 0ms,
+    visibility 0s linear 0s;
+}
+
+.wb-notebook-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.wb-notebook-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.wb-notebook-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-notebook-ep-pill {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--token-highlight-bg);
+  color: var(--token-highlight-text);
+  line-height: 1.3;
+}
+
+.wb-notebook-ep-pill[hidden] {
+  display: none;
+}
+
+.wb-notebook-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.wb-notebook-action-btn {
+  appearance: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 3px 8px;
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.wb-notebook-action-btn[hidden] {
+  display: none;
+}
+
+.wb-notebook-action-btn:hover {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.wb-notebook-edit-toggle {
+  color: var(--token-highlight-text);
+  border-color: rgba(249, 115, 22, 0.42);
+  background: var(--token-highlight-bg);
+}
+
+.wb-notebook-view {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-primary);
+}
+
+.wb-notebook-view[hidden] {
+  display: none;
+}
+
+.wb-notebook-empty {
+  padding: 14px 12px;
+  border-radius: 9px;
+  border: 1px dashed var(--border);
+  background: var(--bg-input);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.wb-nb-h1,
+.wb-nb-h2,
+.wb-nb-h3 {
+  margin: 6px 0 2px;
+  line-height: 1.3;
+}
+
+.wb-nb-h1:first-child,
+.wb-nb-h2:first-child,
+.wb-nb-h3:first-child {
+  margin-top: 0;
+}
+
+.wb-nb-h1 {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.wb-nb-h2 {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--accent);
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--border);
+}
+
+.wb-nb-h3 {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.wb-nb-p {
+  margin: 0;
+  color: var(--text-primary);
+}
+
+.wb-nb-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wb-nb-quote {
+  margin: 0;
+  padding: 6px 10px;
+  border-left: 2px solid var(--accent);
+  background: var(--bg-input);
+  border-radius: 0 6px 6px 0;
+  color: var(--text-secondary);
+  font-style: italic;
+}
+
+.wb-notebook-view code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+}
+
+.wb-notebook-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wb-notebook-edit[hidden] {
+  display: none;
+}
+
+.wb-notebook-textarea {
+  min-height: 220px;
+}
+
 /* Pull-down Settings overlay sheet (anchored right below the pinned header) */
 .wb-settings-backdrop {
   position: absolute;
@@ -1384,6 +1767,8 @@
 
 .wb-root.wb-intro-condensed .wb-settings-backdrop,
 .wb-root.wb-intro-condensed .wb-settings-sheet,
+.wb-root.wb-intro-condensed .wb-notebook-backdrop,
+.wb-root.wb-intro-condensed .wb-notebook-sheet,
 .wb-root.wb-intro-condensed .wb-vault-view {
   display: none;
 }
@@ -1624,6 +2009,14 @@
   display: flex;
   justify-content: flex-end;
   gap: 6px;
+}
+
+.wb-undo-wrap-btn {
+  margin-right: auto;
+}
+
+.wb-undo-wrap-btn[hidden] {
+  display: none;
 }
 
 .wb-settings-status {

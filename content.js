@@ -66,7 +66,7 @@
   };
 
   const Store = globalThis.WatchBuddyStorage;
-  const STARTER_BIBLE_TEMPLATE = `## Premise, Factions & Glossary\n- \n\n## Current Plot State\n- \n\n## Friction Log\n- `;
+  const STARTER_BIBLE_TEMPLATE = `## Premise & Setting\n- \n\n## Characters & Factions\n- \n\n## Episode Log\n- \n\n## Dub Glossary & Recurring Terms\n- `;
 
   // ---------------------------------------------------------------------------
   // State
@@ -81,11 +81,18 @@
   let refs = null;
   let toastTimer = null;
   let activeBibleName = 'General Russian';
+  let activeBibleRecord = null;
+  let lastNudgeCheckAt = 0;
   let isGeminiLoading = false;
   let isWrappingEpisode = false;
+  let isWrapArmed = false;
+  let wrapArmTimer = null;
   let apiStatusTimer = null;
   let sessionLoadedForUrl = '';
   let isSettingsOpen = false;
+  let isNotebookOpen = false;
+  let isNotebookEditing = false;
+  let notebookCopyTimer = null;
   let isContextMenuOpen = false;
   let hasPlayedIntro = false;
   let introTimer = null;
@@ -244,14 +251,21 @@
     const clean = String(name || '').trim();
     const isGeneral = !clean || clean === 'General Russian';
     activeBibleName = isGeneral ? 'General Russian' : clean;
+    if (refs?.bearBtn) {
+      refs.bearBtn.title = isGeneral
+        ? 'Switch context (General Russian)'
+        : `Switch context (Active: ${activeBibleName})`;
+    }
     if (refs?.badge && refs?.badgeText) {
       if (badgeClearTimer) {
         clearTimeout(badgeClearTimer);
         badgeClearTimer = null;
       }
-      refs.badgeText.hidden = false;
       if (isGeneral) {
         refs.badge.classList.add('wb-badge-minimal');
+        if (isNotebookOpen) {
+          setNotebookOpen(false);
+        }
         badgeClearTimer = setTimeout(() => {
           badgeClearTimer = null;
           if (activeBibleName === 'General Russian' && refs?.badgeText) {
@@ -260,6 +274,9 @@
         }, 210);
       } else {
         refs.badgeText.textContent = activeBibleName;
+        if (refs.notebookBtn) {
+          refs.notebookBtn.title = `Open Show Notebook: ${activeBibleName}`;
+        }
         // Let layout register text before expanding so left-to-right pull animates smoothly
         requestAnimationFrame(() => {
           if (activeBibleName !== 'General Russian' && refs?.badge) {
@@ -267,16 +284,56 @@
           }
         });
       }
-      refs.badge.title = isGeneral
-        ? 'General Russian'
-        : `Active Saved Context: ${activeBibleName}`;
     }
   }
 
+  function resolveActiveBibleRecordFromStorage(showBibles, activeId) {
+    if (!activeId || !Array.isArray(showBibles)) return null;
+    return showBibles.find((b) => b && b.id === activeId) || null;
+  }
+
   function resolveActiveBibleFromStorage(showBibles, activeId) {
-    if (!activeId || !Array.isArray(showBibles)) return 'General Russian';
-    const match = showBibles.find((b) => b && b.id === activeId);
-    return match?.name || 'General Russian';
+    return resolveActiveBibleRecordFromStorage(showBibles, activeId)?.name || 'General Russian';
+  }
+
+  function updateWrapNudge(video = activeVideo) {
+    if (!refs?.wrapBtn) return;
+    const hasShowBible = Boolean(activeBibleRecord);
+    refs.wrapBtn.hidden = !hasShowBible;
+    if (!hasShowBible) {
+      refs.wrapBtn.classList.remove('wb-wrap-nudge', 'wb-wrap-armed');
+      refs.wrapBtn.title = 'Wrap Episode (Update Show Bible)';
+      refs.wrapBtn.setAttribute('aria-label', refs.wrapBtn.title);
+      return;
+    }
+
+    if (isWrapArmed) {
+      return;
+    }
+
+    const normalizedUrl = Store?.normalizeEpisodeUrl
+      ? Store.normalizeEpisodeUrl(location.href)
+      : location.href;
+    const alreadyWrapped = Boolean(
+      Array.isArray(activeBibleRecord.wrappedUrls) &&
+        activeBibleRecord.wrappedUrls.includes(normalizedUrl)
+    );
+    const duration = Number(video?.duration);
+    const currentTime = Number(video?.currentTime);
+    const shouldNudge = Boolean(
+      !alreadyWrapped &&
+        Number.isFinite(duration) &&
+        duration > 300 &&
+        Number.isFinite(currentTime) &&
+        currentTime / duration >= 0.9
+    );
+
+    refs.wrapBtn.classList.toggle('wb-wrap-nudge', shouldNudge);
+    const tip = shouldNudge
+      ? 'Episode almost done — click to wrap & update Show Bible'
+      : 'Wrap Episode (Update Show Bible)';
+    refs.wrapBtn.title = tip;
+    refs.wrapBtn.setAttribute('aria-label', tip);
   }
 
   function loadInitialSettings() {
@@ -287,12 +344,12 @@
         (result) => {
           if (chrome.runtime?.lastError) return;
           applyTheme(normalizeTheme(result?.[STORAGE_KEY_THEME]), false);
-          applyBadgeName(
-            resolveActiveBibleFromStorage(
-              result?.[STORAGE_KEY_SHOW_BIBLES],
-              result?.[STORAGE_KEY_ACTIVE_BIBLE]
-            )
+          activeBibleRecord = resolveActiveBibleRecordFromStorage(
+            result?.[STORAGE_KEY_SHOW_BIBLES],
+            result?.[STORAGE_KEY_ACTIVE_BIBLE]
           );
+          applyBadgeName(activeBibleRecord?.name || 'General Russian');
+          updateWrapNudge(activeVideo);
         }
       );
       refreshSavedItemsCache();
@@ -306,12 +363,15 @@
       if (!chrome?.storage?.local) return;
       chrome.storage.local.get([STORAGE_KEY_SHOW_BIBLES, STORAGE_KEY_ACTIVE_BIBLE], (result) => {
         if (chrome.runtime?.lastError) return;
-        applyBadgeName(
-          resolveActiveBibleFromStorage(
-            result?.[STORAGE_KEY_SHOW_BIBLES],
-            result?.[STORAGE_KEY_ACTIVE_BIBLE]
-          )
+        activeBibleRecord = resolveActiveBibleRecordFromStorage(
+          result?.[STORAGE_KEY_SHOW_BIBLES],
+          result?.[STORAGE_KEY_ACTIVE_BIBLE]
         );
+        applyBadgeName(activeBibleRecord?.name || 'General Russian');
+        updateWrapNudge(activeVideo);
+        if (isNotebookOpen && !isNotebookEditing) {
+          renderNotebookSheet();
+        }
       });
     } catch {
       // Ignore restricted context.
@@ -414,6 +474,10 @@
       updateMetaAndBufferUI();
     }
     sessionLoadedForUrl = '';
+    lastNudgeCheckAt = 0;
+    disarmWrapButton();
+    hideMismatchBanner();
+    updateWrapNudge(activeVideo);
     if (refs?.messages) {
       refs.messages.replaceChildren();
     }
@@ -945,6 +1009,7 @@
       lastObservedTime = t;
       syncFullTrackFromVideo(video);
       captureCurrentSubtitleSnapshot(video);
+      updateWrapNudge(video);
       if (isOpen && !manualOverride) {
         refreshOpenCardFromBuffer(video);
       }
@@ -956,6 +1021,11 @@
         pruneFutureSubtitles(t);
       }
       lastObservedTime = t;
+      const now = Date.now();
+      if (now - lastNudgeCheckAt >= 3000) {
+        lastNudgeCheckAt = now;
+        updateWrapNudge(video);
+      }
     });
 
     video.addEventListener('loadedmetadata', () => {
@@ -2026,13 +2096,19 @@
     contextWrap.className = 'wb-context-wrap';
 
     const isInitialGeneral = !activeBibleName || activeBibleName === 'General Russian';
-    const badge = document.createElement('button');
-    badge.type = 'button';
+    const badge = document.createElement('div');
     badge.className = isInitialGeneral ? 'wb-bible-badge wb-badge-minimal' : 'wb-bible-badge';
-    badge.title = `Active Saved Context: ${activeBibleName}`;
-    badge.setAttribute('aria-haspopup', 'listbox');
-    badge.setAttribute('aria-expanded', 'false');
-    badge.addEventListener('click', (e) => {
+
+    const bearBtn = document.createElement('button');
+    bearBtn.type = 'button';
+    bearBtn.className = 'wb-bear-half';
+    bearBtn.title = isInitialGeneral
+      ? 'Switch context (General Russian)'
+      : `Switch context (Active: ${activeBibleName})`;
+    bearBtn.setAttribute('aria-haspopup', 'listbox');
+    bearBtn.setAttribute('aria-expanded', 'false');
+    bearBtn.setAttribute('aria-label', 'Switch Show Context');
+    bearBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       setContextMenuOpen(!isContextMenuOpen);
     });
@@ -2040,11 +2116,24 @@
     logoImg.className = 'wb-badge-logo';
     logoImg.src = chrome.runtime.getURL('assets/logo.png');
     logoImg.alt = 'Watch Buddy';
-    const dot = document.createElement('span');
-    dot.className = 'wb-bible-dot';
+    bearBtn.appendChild(logoImg);
+
+    const notebookBtn = document.createElement('button');
+    notebookBtn.type = 'button';
+    notebookBtn.className = 'wb-title-half';
+    notebookBtn.title = isInitialGeneral ? '' : `Open Show Notebook: ${activeBibleName}`;
+    notebookBtn.setAttribute('aria-expanded', 'false');
+    notebookBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!activeBibleRecord) return;
+      setNotebookOpen(!isNotebookOpen);
+    });
     const badgeText = document.createElement('span');
-    badgeText.textContent = activeBibleName;
-    badge.append(logoImg, dot, badgeText);
+    badgeText.className = 'wb-title-half-text';
+    badgeText.textContent = isInitialGeneral ? '' : activeBibleName;
+    notebookBtn.appendChild(badgeText);
+
+    badge.append(bearBtn, notebookBtn);
 
     const contextMenu = document.createElement('div');
     contextMenu.className = 'wb-context-menu';
@@ -2105,11 +2194,12 @@
     });
 
     const wrapBtn = createIconButton({
-      className: 'wb-icon-btn',
+      className: 'wb-icon-btn wb-wrap-btn',
       icon: ICONS.wrap,
-      title: 'Wrap Episode (Update Saved Context)',
-      onClick: wrapCurrentEpisode
+      title: 'Wrap Episode (Update Show Bible)',
+      onClick: handleWrapButtonClick
     });
+    wrapBtn.hidden = !activeBibleRecord;
 
     const resetBtn = createIconButton({
       className: 'wb-icon-btn',
@@ -2478,6 +2568,8 @@
     bibleSelect.addEventListener('change', async () => {
       const nextId = bibleSelect.value;
       settingsState.activeBibleId = nextId;
+      disarmWrapButton();
+      hideMismatchBanner();
       closeSettingsBibleEditor();
       await Store?.saveSettings({ activeBibleId: nextId });
       renderSettingsBibleUI();
@@ -2523,11 +2615,23 @@
     bibleNameInput.type = 'text';
     bibleNameInput.className = 'wb-settings-input';
     bibleNameInput.placeholder = 'Show title (e.g. Youjo Senki)';
+    const bibleEpisodeInput = document.createElement('input');
+    bibleEpisodeInput.type = 'text';
+    bibleEpisodeInput.className = 'wb-settings-input';
+    bibleEpisodeInput.placeholder = 'e.g., S2E1 — tells Gemini where to stop';
+    bibleEpisodeInput.setAttribute('aria-label', 'Current Episode / Spoiler Ceiling');
     const bibleContentInput = document.createElement('textarea');
     bibleContentInput.className = 'wb-settings-textarea';
-    bibleContentInput.placeholder = 'Markdown notes: premise, factions, plot state, friction log…';
+    bibleContentInput.placeholder =
+      'Markdown notes: premise, characters, episode log, dub glossary…';
     const bibleEditorActions = document.createElement('div');
     bibleEditorActions.className = 'wb-settings-editor-actions';
+    const bibleUndoWrapBtn = document.createElement('button');
+    bibleUndoWrapBtn.type = 'button';
+    bibleUndoWrapBtn.className = 'wb-settings-btn wb-undo-wrap-btn';
+    bibleUndoWrapBtn.textContent = 'Undo Last Wrap';
+    bibleUndoWrapBtn.hidden = true;
+    bibleUndoWrapBtn.addEventListener('click', handleSettingsUndoWrap);
     const bibleCancelBtn = document.createElement('button');
     bibleCancelBtn.type = 'button';
     bibleCancelBtn.className = 'wb-settings-btn';
@@ -2538,8 +2642,8 @@
     bibleSaveBtn.className = 'wb-settings-btn wb-settings-btn-primary';
     bibleSaveBtn.textContent = 'Save Context';
     bibleSaveBtn.addEventListener('click', saveSettingsBible);
-    bibleEditorActions.append(bibleCancelBtn, bibleSaveBtn);
-    bibleEditor.append(bibleNameInput, bibleContentInput, bibleEditorActions);
+    bibleEditorActions.append(bibleUndoWrapBtn, bibleCancelBtn, bibleSaveBtn);
+    bibleEditor.append(bibleNameInput, bibleEpisodeInput, bibleContentInput, bibleEditorActions);
 
     const bibleStatus = document.createElement('div');
     bibleStatus.className = 'wb-settings-status';
@@ -3105,7 +3209,140 @@
       ankiDeleteModal
     );
 
-    contentWrap.append(body, footer, vaultView, settingsBackdrop, settingsSheet);
+    const mismatchBanner = document.createElement('div');
+    mismatchBanner.className = 'wb-mismatch-banner';
+    mismatchBanner.setAttribute('role', 'alert');
+    mismatchBanner.hidden = true;
+    const mismatchText = document.createElement('div');
+    mismatchText.className = 'wb-mismatch-text';
+    const mismatchActions = document.createElement('div');
+    mismatchActions.className = 'wb-mismatch-actions';
+    const mismatchForceBtn = document.createElement('button');
+    mismatchForceBtn.type = 'button';
+    mismatchForceBtn.className = 'wb-mismatch-force-btn';
+    mismatchForceBtn.textContent = 'Wrap anyway';
+    mismatchForceBtn.addEventListener('click', () => {
+      hideMismatchBanner();
+      wrapCurrentEpisode(true);
+    });
+    const mismatchDismissBtn = createIconButton({
+      className: 'wb-icon-btn wb-mismatch-close',
+      icon: ICONS.close,
+      title: 'Dismiss',
+      onClick: hideMismatchBanner
+    });
+    mismatchActions.append(mismatchForceBtn, mismatchDismissBtn);
+    mismatchBanner.append(mismatchText, mismatchActions);
+
+    // Show Notebook dropdown sheet (matches Settings overlay backdrop & slide animation)
+    const notebookBackdrop = document.createElement('div');
+    notebookBackdrop.className = 'wb-notebook-backdrop';
+    notebookBackdrop.addEventListener('click', () => setNotebookOpen(false));
+
+    const notebookSheet = document.createElement('div');
+    notebookSheet.className = 'wb-notebook-sheet';
+    notebookSheet.setAttribute('role', 'dialog');
+    notebookSheet.setAttribute('aria-modal', 'false');
+    notebookSheet.setAttribute('aria-label', 'Show Notebook');
+
+    const notebookHead = document.createElement('div');
+    notebookHead.className = 'wb-notebook-head';
+
+    const notebookTitleWrap = document.createElement('div');
+    notebookTitleWrap.className = 'wb-notebook-title-wrap';
+    const notebookTitle = document.createElement('h3');
+    notebookTitle.className = 'wb-notebook-title';
+    const notebookEpisodePill = document.createElement('span');
+    notebookEpisodePill.className = 'wb-notebook-ep-pill';
+    notebookEpisodePill.hidden = true;
+    notebookTitleWrap.append(notebookTitle, notebookEpisodePill);
+
+    const notebookActions = document.createElement('div');
+    notebookActions.className = 'wb-notebook-actions';
+
+    const notebookUndoBtn = document.createElement('button');
+    notebookUndoBtn.type = 'button';
+    notebookUndoBtn.className = 'wb-notebook-action-btn';
+    notebookUndoBtn.textContent = 'Undo Wrap';
+    notebookUndoBtn.hidden = true;
+    notebookUndoBtn.addEventListener('click', handleNotebookUndoWrap);
+
+    const notebookCopyBtn = document.createElement('button');
+    notebookCopyBtn.type = 'button';
+    notebookCopyBtn.className = 'wb-notebook-action-btn';
+    notebookCopyBtn.textContent = 'Copy MD';
+    notebookCopyBtn.addEventListener('click', handleNotebookCopyMd);
+
+    const notebookEditToggleBtn = document.createElement('button');
+    notebookEditToggleBtn.type = 'button';
+    notebookEditToggleBtn.className = 'wb-notebook-action-btn wb-notebook-edit-toggle';
+    notebookEditToggleBtn.textContent = 'Edit';
+    notebookEditToggleBtn.addEventListener('click', () => {
+      if (isNotebookEditing) {
+        setNotebookEditing(false);
+      } else {
+        setNotebookEditing(true);
+      }
+    });
+
+    notebookActions.append(notebookUndoBtn, notebookCopyBtn, notebookEditToggleBtn);
+    notebookHead.append(notebookTitleWrap, notebookActions);
+
+    const notebookView = document.createElement('div');
+    notebookView.className = 'wb-notebook-view';
+
+    const notebookEditWrap = document.createElement('div');
+    notebookEditWrap.className = 'wb-notebook-edit';
+    notebookEditWrap.hidden = true;
+
+    const notebookEpisodeLabel = document.createElement('label');
+    notebookEpisodeLabel.className = 'wb-settings-label';
+    notebookEpisodeLabel.textContent = 'Current Episode / Spoiler Ceiling';
+    const notebookEpisodeInput = document.createElement('input');
+    notebookEpisodeInput.type = 'text';
+    notebookEpisodeInput.className = 'wb-settings-input';
+    notebookEpisodeInput.placeholder = 'e.g., S2E1 — tells Gemini where to stop';
+    const notebookTextarea = document.createElement('textarea');
+    notebookTextarea.className = 'wb-settings-textarea wb-notebook-textarea';
+    notebookTextarea.placeholder = 'Markdown notes: premise, characters, episode log, dub glossary…';
+
+    const notebookEditFooter = document.createElement('div');
+    notebookEditFooter.className = 'wb-settings-editor-actions';
+    const notebookCancelBtn = document.createElement('button');
+    notebookCancelBtn.type = 'button';
+    notebookCancelBtn.className = 'wb-settings-btn';
+    notebookCancelBtn.textContent = 'Cancel';
+    notebookCancelBtn.addEventListener('click', () => setNotebookEditing(false));
+    const notebookSaveBtn = document.createElement('button');
+    notebookSaveBtn.type = 'button';
+    notebookSaveBtn.className = 'wb-settings-btn wb-settings-btn-primary';
+    notebookSaveBtn.textContent = 'Save';
+    notebookSaveBtn.addEventListener('click', handleNotebookSave);
+    notebookEditFooter.append(notebookCancelBtn, notebookSaveBtn);
+
+    notebookEditWrap.append(
+      notebookEpisodeLabel,
+      notebookEpisodeInput,
+      notebookTextarea,
+      notebookEditFooter
+    );
+
+    const notebookStatus = document.createElement('div');
+    notebookStatus.className = 'wb-settings-status';
+    notebookStatus.hidden = true;
+
+    notebookSheet.append(notebookHead, notebookView, notebookEditWrap, notebookStatus);
+
+    contentWrap.append(
+      body,
+      footer,
+      vaultView,
+      notebookBackdrop,
+      notebookSheet,
+      settingsBackdrop,
+      settingsSheet,
+      mismatchBanner
+    );
 
     // Toast notification
     const toast = document.createElement('div');
@@ -3122,6 +3359,20 @@
       drawer,
       badge,
       badgeText,
+      bearBtn,
+      notebookBtn,
+      notebookBackdrop,
+      notebookSheet,
+      notebookTitle,
+      notebookEpisodePill,
+      notebookUndoBtn,
+      notebookCopyBtn,
+      notebookEditToggleBtn,
+      notebookView,
+      notebookEditWrap,
+      notebookEpisodeInput,
+      notebookTextarea,
+      notebookStatus,
       contextMenu,
       contextList,
       savedBtn,
@@ -3173,7 +3424,9 @@
       bibleDeleteBtn,
       bibleEditor,
       bibleNameInput,
+      bibleEpisodeInput,
       bibleContentInput,
+      bibleUndoWrapBtn,
       bibleStatus,
       ankiStatusPill,
       ankiUrlInput,
@@ -3187,6 +3440,8 @@
       ankiEnableTts,
       ankiStatusText,
       wrapBtn,
+      mismatchBanner,
+      mismatchText,
       body,
       footer,
       divider,
@@ -3465,6 +3720,7 @@
     if (isVaultOpen) {
       setContextMenuOpen(false);
       setSettingsOpen(false);
+      setNotebookOpen(false);
     } else {
       setVaultSourceMenuOpen(false);
       setTrashModalOpen(false);
@@ -4020,17 +4276,24 @@
     const hasActive = Boolean(settingsState.activeBibleId);
     refs.bibleEditBtn.disabled = !hasActive;
     refs.bibleDeleteBtn.disabled = !hasActive;
-    const active = settingsState.showBibles.find((b) => b.id === settingsState.activeBibleId);
-    setSettingsStatus(
-      refs.bibleStatus,
-      active ? `Active: ${active.name}` : 'Using General Russian mode.'
-    );
+    const active = settingsState.showBibles.find((b) => b.id === settingsState.activeBibleId) || null;
+    activeBibleRecord = active;
+    updateWrapNudge(activeVideo);
+    const activeLabel = active
+      ? active.currentEpisode
+        ? `Active: ${active.name} · ${active.currentEpisode}`
+        : `Active: ${active.name}`
+      : 'Using General Russian mode.';
+    setSettingsStatus(refs.bibleStatus, activeLabel);
   }
 
   function closeSettingsBibleEditor() {
     editingBibleId = null;
     if (refs?.bibleEditor) {
       refs.bibleEditor.hidden = true;
+    }
+    if (refs?.bibleUndoWrapBtn) {
+      refs.bibleUndoWrapBtn.hidden = true;
     }
   }
 
@@ -4039,11 +4302,15 @@
     if (bible) {
       editingBibleId = bible.id;
       refs.bibleNameInput.value = bible.name;
+      if (refs.bibleEpisodeInput) refs.bibleEpisodeInput.value = bible.currentEpisode || '';
       refs.bibleContentInput.value = bible.content;
+      if (refs.bibleUndoWrapBtn) refs.bibleUndoWrapBtn.hidden = !bible.previousContent;
     } else {
       editingBibleId = '';
       refs.bibleNameInput.value = '';
+      if (refs.bibleEpisodeInput) refs.bibleEpisodeInput.value = '';
       refs.bibleContentInput.value = STARTER_BIBLE_TEMPLATE;
+      if (refs.bibleUndoWrapBtn) refs.bibleUndoWrapBtn.hidden = true;
     }
     refs.bibleEditor.hidden = false;
     refs.bibleNameInput.focus({ preventScroll: true });
@@ -4311,9 +4578,12 @@
     renderSettingsModelUI();
     renderSettingsBibleUI();
     renderSettingsAnkiUI();
-    applyBadgeName(
-      resolveActiveBibleFromStorage(settingsState.showBibles, settingsState.activeBibleId)
+    activeBibleRecord = resolveActiveBibleRecordFromStorage(
+      settingsState.showBibles,
+      settingsState.activeBibleId
     );
+    applyBadgeName(activeBibleRecord?.name || 'General Russian');
+    updateWrapNudge(activeVideo);
   }
 
   async function renderContextMenu() {
@@ -4350,6 +4620,10 @@
       btn.append(dotEl, nameEl);
       btn.addEventListener('click', async () => {
         settingsState.activeBibleId = opt.id;
+        activeBibleRecord = resolveActiveBibleRecordFromStorage(settingsState.showBibles, opt.id);
+        disarmWrapButton();
+        hideMismatchBanner();
+        updateWrapNudge(activeVideo);
         suppressBadgeSyncUntil = Date.now() + 400;
         await Store.saveSettings({ activeBibleId: opt.id });
         const nextName = opt.id ? opt.name : 'General Russian';
@@ -4358,6 +4632,7 @@
           applyBadgeName(nextName);
           if (refs?.badgeText) refs.badgeText.textContent = '';
           if (isSettingsOpen) renderSettingsBibleUI();
+          if (isNotebookOpen) setNotebookOpen(false);
           setContextMenuOpen(false);
           return;
         }
@@ -4377,12 +4652,17 @@
 
   function setContextMenuOpen(open) {
     isContextMenuOpen = Boolean(open);
-    if (!refs?.contextMenu || !refs?.badge) return;
+    if (!refs?.contextMenu || !refs?.badge || !refs?.bearBtn) return;
     if (badgeRevealTimer) {
       clearTimeout(badgeRevealTimer);
       badgeRevealTimer = null;
     }
-    refs.badge.setAttribute('aria-expanded', String(isContextMenuOpen));
+    if (isContextMenuOpen) {
+      setNotebookOpen(false);
+      setSettingsOpen(false);
+      setVaultOpen(false);
+    }
+    refs.bearBtn.setAttribute('aria-expanded', String(isContextMenuOpen));
     refs.contextMenu.classList.toggle('wb-context-open', isContextMenuOpen);
     if (isContextMenuOpen) {
       refs.badge.classList.add('wb-menu-open');
@@ -4403,11 +4683,230 @@
     }
   }
 
+  function renderNotebookMarkdown(container, markdown) {
+    container.replaceChildren();
+    const raw = String(markdown || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
+    if (!raw) {
+      const empty = document.createElement('div');
+      empty.className = 'wb-notebook-empty';
+      empty.textContent =
+        'No notes yet for this show. Click Edit to add notes or wrap an episode to populate it automatically.';
+      container.appendChild(empty);
+      return;
+    }
+
+    const lines = raw.split('\n');
+    let currentList = null;
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) {
+        currentList = null;
+        continue;
+      }
+
+      const h3Match = line.match(/^###\s+(.*)$/);
+      if (h3Match) {
+        currentList = null;
+        const h3 = document.createElement('h4');
+        h3.className = 'wb-nb-h3';
+        appendInlineMarkdown(h3, h3Match[1]);
+        container.appendChild(h3);
+        continue;
+      }
+
+      const h2Match = line.match(/^##\s+(.*)$/);
+      if (h2Match) {
+        currentList = null;
+        const h2 = document.createElement('h4');
+        h2.className = 'wb-nb-h2';
+        appendInlineMarkdown(h2, h2Match[1]);
+        container.appendChild(h2);
+        continue;
+      }
+
+      const h1Match = line.match(/^#\s+(.*)$/);
+      if (h1Match) {
+        currentList = null;
+        const h1 = document.createElement('h4');
+        h1.className = 'wb-nb-h1';
+        appendInlineMarkdown(h1, h1Match[1]);
+        container.appendChild(h1);
+        continue;
+      }
+
+      const quoteMatch = line.match(/^>\s?(.*)$/);
+      if (quoteMatch) {
+        currentList = null;
+        const bq = document.createElement('blockquote');
+        bq.className = 'wb-nb-quote';
+        appendInlineMarkdown(bq, quoteMatch[1]);
+        container.appendChild(bq);
+        continue;
+      }
+
+      const bulletMatch = line.match(/^(?:[-*•])\s+(.*)$/);
+      if (bulletMatch) {
+        if (!currentList) {
+          currentList = document.createElement('ul');
+          currentList.className = 'wb-nb-list';
+          container.appendChild(currentList);
+        }
+        const li = document.createElement('li');
+        appendInlineMarkdown(li, bulletMatch[1]);
+        currentList.appendChild(li);
+        continue;
+      }
+
+      currentList = null;
+      const p = document.createElement('p');
+      p.className = 'wb-nb-p';
+      appendInlineMarkdown(p, line);
+      container.appendChild(p);
+    }
+  }
+
+  function renderNotebookSheet() {
+    if (!refs?.notebookSheet) return;
+    const bible = activeBibleRecord;
+    if (!bible) {
+      refs.notebookTitle.textContent = '';
+      refs.notebookEpisodePill.hidden = true;
+      refs.notebookUndoBtn.hidden = true;
+      renderNotebookMarkdown(refs.notebookView, '');
+      return;
+    }
+
+    refs.notebookTitle.textContent = bible.name || 'Show Notebook';
+    const ep = String(bible.currentEpisode || '').trim();
+    refs.notebookEpisodePill.textContent = ep;
+    refs.notebookEpisodePill.hidden = !ep;
+    refs.notebookUndoBtn.hidden = !bible.previousContent;
+
+    if (!isNotebookEditing) {
+      renderNotebookMarkdown(refs.notebookView, bible.content || '');
+    }
+  }
+
+  function setNotebookEditing(editing) {
+    isNotebookEditing = Boolean(editing) && Boolean(activeBibleRecord);
+    if (!refs?.notebookView || !refs?.notebookEditWrap || !refs?.notebookEditToggleBtn) return;
+    refs.notebookView.hidden = isNotebookEditing;
+    refs.notebookEditWrap.hidden = !isNotebookEditing;
+    refs.notebookEditToggleBtn.textContent = isNotebookEditing ? 'Done' : 'Edit';
+    if (isNotebookEditing && activeBibleRecord) {
+      refs.notebookEpisodeInput.value = activeBibleRecord.currentEpisode || '';
+      refs.notebookTextarea.value = activeBibleRecord.content || '';
+      refs.notebookTextarea.focus({ preventScroll: true });
+    } else {
+      if (refs.notebookStatus) {
+        refs.notebookStatus.hidden = true;
+        refs.notebookStatus.textContent = '';
+      }
+      renderNotebookSheet();
+    }
+  }
+
+  async function handleNotebookSave() {
+    if (!Store?.upsertShowBible || !activeBibleRecord) return;
+    const currentEpisode = refs.notebookEpisodeInput.value.trim();
+    const content = refs.notebookTextarea.value;
+    try {
+      const saved = await Store.upsertShowBible({
+        id: activeBibleRecord.id,
+        name: activeBibleRecord.name,
+        currentEpisode,
+        content
+      });
+      if (saved) {
+        activeBibleRecord = saved;
+        settingsState = await Store.getSettings();
+        updateWrapNudge(activeVideo);
+      }
+      setNotebookEditing(false);
+      showToast('Show Notebook saved.');
+    } catch {
+      if (refs.notebookStatus) {
+        refs.notebookStatus.hidden = false;
+        setSettingsStatus(refs.notebookStatus, 'Failed to save Show Notebook.', 'error');
+      }
+    }
+  }
+
+  async function handleNotebookUndoWrap() {
+    if (!Store?.undoLastWrap || !activeBibleRecord?.id) return;
+    const result = await Store.undoLastWrap(activeBibleRecord.id);
+    if (!result?.restored || !result.bible) return;
+    activeBibleRecord = result.bible;
+    settingsState = await Store.getSettings();
+    updateWrapNudge(activeVideo);
+    if (isNotebookEditing) {
+      refs.notebookEpisodeInput.value = activeBibleRecord.currentEpisode || '';
+      refs.notebookTextarea.value = activeBibleRecord.content || '';
+    }
+    renderNotebookSheet();
+    showToast('Restored previous Show Bible.');
+  }
+
+  async function handleNotebookCopyMd() {
+    const text = String(
+      isNotebookEditing ? refs?.notebookTextarea?.value || '' : activeBibleRecord?.content || ''
+    );
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        shadow.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      } catch {
+        showToast('Could not copy Markdown.');
+        return;
+      }
+    }
+    if (refs?.notebookCopyBtn) {
+      refs.notebookCopyBtn.textContent = 'Copied';
+      if (notebookCopyTimer) clearTimeout(notebookCopyTimer);
+      notebookCopyTimer = setTimeout(() => {
+        notebookCopyTimer = null;
+        if (refs?.notebookCopyBtn) refs.notebookCopyBtn.textContent = 'Copy MD';
+      }, 1600);
+    }
+  }
+
+  function setNotebookOpen(open) {
+    const nextOpen = Boolean(open) && Boolean(activeBibleRecord);
+    isNotebookOpen = nextOpen;
+    if (!refs?.notebookSheet || !refs?.notebookBackdrop || !refs?.notebookBtn) return;
+    if (isNotebookOpen) {
+      setContextMenuOpen(false);
+      setSettingsOpen(false);
+      setVaultOpen(false);
+      renderNotebookSheet();
+    } else if (isNotebookEditing) {
+      setNotebookEditing(false);
+    }
+    refs.notebookBtn.classList.toggle('wb-active', isNotebookOpen);
+    refs.notebookBtn.setAttribute('aria-expanded', String(isNotebookOpen));
+    refs.notebookBackdrop.classList.toggle('wb-notebook-open', isNotebookOpen);
+    refs.notebookSheet.classList.toggle('wb-notebook-open', isNotebookOpen);
+    if (!isNotebookOpen && isOpen) {
+      focusInput();
+    }
+  }
+
   function setSettingsOpen(open) {
     isSettingsOpen = Boolean(open);
     if (!refs?.settingsSheet) return;
     if (isSettingsOpen) {
       setContextMenuOpen(false);
+      setNotebookOpen(false);
+      setVaultOpen(false);
     }
     refs.settingsBtn.classList.toggle('wb-active', isSettingsOpen);
     refs.settingsBtn.setAttribute('aria-expanded', String(isSettingsOpen));
@@ -4463,9 +4962,23 @@
     );
   }
 
+  async function handleSettingsUndoWrap() {
+    if (!Store?.undoLastWrap || !editingBibleId) return;
+    const result = await Store.undoLastWrap(editingBibleId);
+    if (!result?.restored || !result.bible) return;
+    if (refs?.bibleEpisodeInput) refs.bibleEpisodeInput.value = result.bible.currentEpisode || '';
+    if (refs?.bibleContentInput) refs.bibleContentInput.value = result.bible.content || '';
+    if (refs?.bibleUndoWrapBtn) refs.bibleUndoWrapBtn.hidden = true;
+    activeBibleRecord =
+      activeBibleRecord?.id === result.bible.id ? result.bible : activeBibleRecord;
+    await refreshSettingsSheet();
+    setSettingsStatus(refs?.bibleStatus, 'Restored previous Show Bible.', 'ok');
+  }
+
   async function saveSettingsBible() {
     if (!Store || !refs?.bibleNameInput) return;
     const name = refs.bibleNameInput.value.trim();
+    const currentEpisode = refs.bibleEpisodeInput ? refs.bibleEpisodeInput.value.trim() : '';
     const content = refs.bibleContentInput.value;
     if (!name) {
       setSettingsStatus(refs.bibleStatus, 'Please enter a Saved Context title.', 'error');
@@ -4476,10 +4989,12 @@
       const saved = await Store.upsertShowBible({
         id: editingBibleId || '',
         name,
+        currentEpisode,
         content
       });
       closeSettingsBibleEditor();
       await refreshSettingsSheet();
+      refreshActiveBibleBadge();
       if (saved) {
         setSettingsStatus(refs.bibleStatus, `Saved "${saved.name}".`, 'ok');
       }
@@ -4854,16 +5369,112 @@
     }
   }
 
-  function wrapCurrentEpisode() {
-    if (isWrappingEpisode) return;
+  function buildWrapTranscript(video) {
+    const duration = Number(video?.duration);
+    const currentTime = Number(video?.currentTime);
+    const pastEightyFive =
+      Number.isFinite(duration) && duration > 0 && Number.isFinite(currentTime)
+        ? currentTime / duration >= 0.85
+        : false;
+    const cap =
+      Number.isFinite(currentTime) && !pastEightyFive
+        ? currentTime + SPOILER_SLACK_SEC
+        : Infinity;
+
+    let cues = [];
+    if (fullTrackCues && Array.isArray(fullTrackCues.cues) && fullTrackCues.cues.length > 0) {
+      cues = pastEightyFive
+        ? fullTrackCues.cues.slice()
+        : fullTrackCues.cues.filter((entry) => entry.time <= cap);
+    } else {
+      cues = subtitleBuffer
+        .concat(manualEntries)
+        .filter((entry) => entry && entry.text && entry.time <= cap)
+        .sort((a, b) => a.time - b.time);
+    }
+
+    const lines = [];
+    let lastText = '';
+    for (const entry of cues) {
+      const text = String(entry?.text || '').replace(/\s+/g, ' ').trim();
+      if (!text || text === lastText) continue;
+      lastText = text;
+      const stamp = Number.isFinite(entry?.time) ? formatTimestamp(entry.time) : '00:00';
+      lines.push(`[${stamp}] ${text}`);
+    }
+
+    return lines.join('\n').slice(0, 60000);
+  }
+
+  function hideMismatchBanner() {
+    if (refs?.mismatchBanner) {
+      refs.mismatchBanner.hidden = true;
+    }
+  }
+
+  function showMismatchBanner(bibleName, reason) {
+    if (!refs?.mismatchBanner || !refs?.mismatchText) return;
+    const cleanReason = String(reason || '').trim() || 'Transcript does not seem to match this Show Bible.';
+    refs.mismatchText.textContent = `Doesn't look like ${bibleName || 'this Show Bible'} — ${cleanReason}`;
+    refs.mismatchBanner.hidden = false;
+  }
+
+  function disarmWrapButton() {
+    isWrapArmed = false;
+    if (wrapArmTimer) {
+      clearTimeout(wrapArmTimer);
+      wrapArmTimer = null;
+    }
+    if (refs?.wrapBtn) {
+      refs.wrapBtn.classList.remove('wb-wrap-armed');
+    }
+    updateWrapNudge(activeVideo);
+  }
+
+  function handleWrapButtonClick() {
+    if (isWrappingEpisode || !activeBibleRecord) return;
+    if (isWrapArmed) {
+      disarmWrapButton();
+      wrapCurrentEpisode(false);
+      return;
+    }
+    isWrapArmed = true;
+    const ep = activeBibleRecord.currentEpisode ? ` (${activeBibleRecord.currentEpisode})` : '';
+    if (refs?.wrapBtn) {
+      refs.wrapBtn.classList.add('wb-wrap-armed');
+      const tip = `Click again to wrap ${activeBibleRecord.name}${ep}`;
+      refs.wrapBtn.title = tip;
+      refs.wrapBtn.setAttribute('aria-label', tip);
+    }
+    showToast(`Click Wrap again to update ${activeBibleRecord.name}${ep}`);
+    if (wrapArmTimer) clearTimeout(wrapArmTimer);
+    wrapArmTimer = setTimeout(() => {
+      wrapArmTimer = null;
+      disarmWrapButton();
+    }, 4000);
+  }
+
+  function wrapCurrentEpisode(forceWrap = false) {
+    if (isWrappingEpisode || !activeBibleRecord) return;
+    hideMismatchBanner();
+    disarmWrapButton();
     isWrappingEpisode = true;
     if (refs?.wrapBtn) refs.wrapBtn.disabled = true;
-    showToast('Updating Saved Context…');
+    showToast('Updating Show Bible…');
+
+    const transcript = buildWrapTranscript(activeVideo);
+    const bibleId = activeBibleRecord?.id || settingsState.activeBibleId || '';
+    const currentEpisode = activeBibleRecord?.currentEpisode || '';
 
     try {
       chrome.runtime.sendMessage(
         {
-          type: 'GEMINI_WRAP_EPISODE',
+          type: 'WRAP_EPISODE',
+          bibleId,
+          currentEpisode,
+          transcript,
+          forceWrap: Boolean(forceWrap),
+          pageUrl: location.href,
           tabUrl: location.href,
           recentSubtitles: getSerializedRecentSubtitles()
         },
@@ -4879,7 +5490,30 @@
             showToast(response?.error || 'Could not wrap episode.');
             return;
           }
-          showToast(`Saved Context updated: ${response.bibleName}`);
+          if (response.status === 'mismatch') {
+            showMismatchBanner(response.bibleName || activeBibleRecord?.name, response.reason);
+            return;
+          }
+
+          refreshActiveBibleBadge();
+          if (isSettingsOpen) {
+            refreshSettingsSheet();
+          }
+          if (refs?.wrapBtn) {
+            refs.wrapBtn.classList.remove('wb-wrap-nudge');
+            refs.wrapBtn.title = 'Wrap Episode (Update Show Bible)';
+            refs.wrapBtn.setAttribute('aria-label', refs.wrapBtn.title);
+          }
+
+          const wrappedLabel = response.wrappedEpisode || '';
+          const nextLabel = response.nextEpisode || '';
+          if (wrappedLabel && nextLabel && nextLabel !== wrappedLabel) {
+            showToast(`Wrapped ${wrappedLabel} → Show Bible updated (next: ${nextLabel})`);
+          } else if (wrappedLabel) {
+            showToast(`Wrapped ${wrappedLabel} → Show Bible updated`);
+          } else {
+            showToast(`Show Bible updated: ${response.bibleName}`);
+          }
         }
       );
     } catch {
@@ -4934,6 +5568,7 @@
     if (activeVideo) {
       syncFullTrackFromVideo(activeVideo);
       captureCurrentSubtitleSnapshot(activeVideo);
+      updateWrapNudge(activeVideo);
     }
     refreshOpenCardFromBuffer(activeVideo);
     hydrateEpisodeSessionIfNeeded();
@@ -5001,8 +5636,10 @@
     }
     refs?.root?.classList.remove('wb-intro-condensed');
     setContextMenuOpen(false);
+    setNotebookOpen(false);
     setSettingsOpen(false);
     setVaultOpen(false);
+    disarmWrapButton();
     translationReqId += 1;
     clearTokenSelection();
     refs?.manualBox && (refs.manualBox.hidden = true);
@@ -5073,6 +5710,14 @@
       e.stopImmediatePropagation();
       if (isContextMenuOpen) {
         setContextMenuOpen(false);
+        return;
+      }
+      if (isNotebookOpen) {
+        if (isNotebookEditing) {
+          setNotebookEditing(false);
+        } else {
+          setNotebookOpen(false);
+        }
         return;
       }
       if (isSettingsOpen) {

@@ -304,6 +304,14 @@ kbd {
   justify-content: flex-end;
 }
 
+.undo-wrap-btn {
+  margin-right: auto;
+}
+
+.undo-wrap-btn[hidden] {
+  display: none;
+}
+
 .editor-box {
   display: flex;
   flex-direction: column;

@@ -123,13 +123,24 @@
           placeholder="Show title (e.g. Youjo Senki)"
           autocomplete="off"
         >
+        <div class="field-group">
+          <label class="field-label" for="bible-episode-input">Current Episode / Spoiler Ceiling</label>
+          <input
+            type="text"
+            id="bible-episode-input"
+            class="text-input"
+            placeholder="e.g., S2E1 — tells Gemini where to stop"
+            autocomplete="off"
+          >
+        </div>
         <textarea
           id="bible-content-input"
           class="textarea-input"
           rows="8"
-          placeholder="Markdown notes: premise, factions, plot state, friction log…"
+          placeholder="Markdown notes: premise, characters, episode log, dub glossary…"
         ></textarea>
         <div class="btn-row editor-actions">
+          <button type="button" id="bible-undo-wrap-btn" class="action-btn undo-wrap-btn" hidden>Undo Last Wrap</button>
           <button type="button" id="bible-cancel-btn" class="action-btn">Cancel</button>
           <button type="button" id="bible-save-btn" class="action-btn action-btn-primary">Save Context</button>
         </div>
