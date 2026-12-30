@@ -136,9 +136,85 @@
       </div>
       <div id="bible-status" class="status-text">Using General Russian mode.</div>
     </section>
+
+    <section class="card" aria-label="AnkiConnect settings">
+      <div class="anki-card-head">
+        <div class="section-label">AnkiConnect</div>
+        <span id="anki-status-pill" class="anki-status-pill">Not tested</span>
+      </div>
+
+      <div class="field-group">
+        <label class="field-label" for="anki-url-input">Endpoint URL</label>
+        <div class="inline-row">
+          <input
+            type="text"
+            id="anki-url-input"
+            class="text-input"
+            placeholder="http://127.0.0.1:8765"
+            autocomplete="off"
+            spellcheck="false"
+          >
+          <button type="button" id="anki-test-btn" class="action-btn">Test / Refresh</button>
+        </div>
+      </div>
+
+      <div class="field-group">
+        <label class="field-label" for="anki-deck-select">Deck</label>
+        <select id="anki-deck-select" class="select-input" aria-label="Anki target deck">
+          <option value="">Select Anki deck…</option>
+        </select>
+      </div>
+
+      <div class="field-group">
+        <label class="field-label" for="anki-subdeck-input">Subdeck (optional)</label>
+        <input
+          type="text"
+          id="anki-subdeck-input"
+          class="text-input"
+          placeholder="WatchBuddy"
+          autocomplete="off"
+          spellcheck="false"
+        >
+      </div>
+
+      <label class="anki-toggle-row" for="anki-split-context">
+        <input type="checkbox" id="anki-split-context">
+        <span>Split subdeck by context</span>
+      </label>
+
+      <div id="anki-deck-preview" class="anki-deck-preview" hidden></div>
+
+      <div class="field-group">
+        <label class="field-label" for="anki-model-input">Note Type</label>
+        <input
+          type="text"
+          id="anki-model-input"
+          class="text-input"
+          placeholder="WatchBuddy"
+          autocomplete="off"
+          spellcheck="false"
+        >
+      </div>
+
+      <label class="anki-toggle-row" for="anki-front-sentence">
+        <input type="checkbox" id="anki-front-sentence" checked>
+        <span>Show sentence context on Front</span>
+      </label>
+
+      <label class="anki-toggle-row" for="anki-enable-tts">
+        <input type="checkbox" id="anki-enable-tts" checked>
+        <span>Russian audio playback (Anki TTS)</span>
+      </label>
+
+      <div id="anki-status-text" class="status-text"></div>
+    </section>
     </div>
 
     <div id="tab-saved" class="tab-panel" role="tabpanel" hidden>
+      <div class="anki-sync-bar">
+        <button type="button" id="anki-sync-btn" class="action-btn action-btn-primary anki-sync-btn" disabled>Sync New to Anki (0)</button>
+        <div id="anki-sync-banner" class="anki-sync-banner" role="status" aria-live="polite" hidden></div>
+      </div>
       <section class="card vault-controls-card" aria-label="Saved words and phrases filters">
         <div class="vault-search-wrap">
           <svg class="vault-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -194,6 +270,31 @@
       <div id="vault-list" class="vault-list" aria-live="polite"></div>
     </div>
 
+    <div id="anki-batch-drawer" class="anki-batch-drawer" aria-hidden="true" aria-label="Selected Anki actions">
+      <div class="batch-brand">
+        <img class="batch-wordmark anki-badge-light" src="../assets/anki-wordmark-light.png" alt="Anki">
+        <img class="batch-wordmark anki-badge-dark" src="../assets/anki-wordmark-dark.png" alt="Anki">
+      </div>
+      <div class="batch-actions">
+        <button type="button" id="batch-delete-anki-btn" class="batch-btn batch-delete-btn" title="Delete selected from Anki" aria-label="Delete selected from Anki" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 6h18"/>
+            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>
+            <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+            <line x1="10" y1="11" x2="10" y2="17"/>
+            <line x1="14" y1="11" x2="14" y2="17"/>
+          </svg>
+        </button>
+        <button type="button" id="batch-send-anki-btn" class="batch-btn batch-send-btn" title="Send selected to Anki" aria-label="Send selected to Anki" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 12h14"/>
+            <path d="m13 6 6 6-6 6"/>
+          </svg>
+        </button>
+        <img class="batch-anki-logo" src="../assets/anki-icon.png" alt="Anki">
+      </div>
+    </div>
+
     <div id="trash-backdrop" class="trash-backdrop" hidden></div>
     <div id="trash-modal" class="trash-modal" role="dialog" aria-modal="true" aria-label="Recycle Bin" hidden>
       <div class="trash-header">
@@ -224,6 +325,46 @@
             <button type="button" id="trash-confirm-yes" class="trash-confirm-yes">Yes, Clear</button>
           </div>
         </div>
+      </div>
+    </div>
+
+    <div id="sync-backdrop" class="sync-backdrop" hidden></div>
+    <div id="sync-modal" class="sync-modal" role="dialog" aria-modal="true" aria-label="Confirm Anki Sync" hidden>
+      <div class="trash-header">
+        <h2 class="trash-title">Sync to Anki</h2>
+        <button type="button" id="sync-close-btn" class="trash-close-btn" title="Close" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+      <div class="sync-body">
+        <p id="sync-confirm-msg" class="sync-msg"></p>
+        <p id="sync-confirm-meta" class="sync-meta"></p>
+      </div>
+      <div class="sync-footer">
+        <button type="button" id="sync-confirm-cancel" class="action-btn">Cancel</button>
+        <button type="button" id="sync-confirm-yes" class="action-btn action-btn-primary">Sync Now</button>
+      </div>
+    </div>
+
+    <div id="anki-delete-backdrop" class="sync-backdrop" hidden></div>
+    <div id="anki-delete-modal" class="sync-modal" role="dialog" aria-modal="true" aria-label="Confirm Delete from Anki" hidden>
+      <div class="trash-header">
+        <h2 class="trash-title">Delete from Anki</h2>
+        <button type="button" id="anki-delete-close-btn" class="trash-close-btn" title="Close" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+      <div class="sync-body">
+        <p id="anki-delete-msg" class="sync-msg"></p>
+        <p id="anki-delete-meta" class="sync-meta">This deletes the card and its review history (whether new or learned) from Anki. Your Watch Buddy bookmark will remain saved.</p>
+      </div>
+      <div class="sync-footer">
+        <button type="button" id="anki-delete-cancel" class="action-btn">Cancel</button>
+        <button type="button" id="anki-delete-yes" class="action-btn action-btn-danger-solid">Delete from Anki</button>
       </div>
     </div>
   </main>

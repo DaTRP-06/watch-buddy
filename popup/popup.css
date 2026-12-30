@@ -98,10 +98,10 @@ h1 {
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 10px 12px;
+  padding: 12px 14px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .section-label {
@@ -182,7 +182,7 @@ h1 {
 .field-group {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
 }
 
 .field-label {
@@ -433,7 +433,7 @@ kbd {
 .tab-panel {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 14px;
 }
 
 .tab-panel[hidden] {
@@ -1258,4 +1258,473 @@ body[data-theme="paper"] .trash-backdrop {
 
 .trash-confirm-yes:hover {
   opacity: 0.9;
+}
+
+/* ---------------------------------------------------------------------------
+ * v0.2.2: AnkiConnect Settings, Sync Bar & Badges
+ * --------------------------------------------------------------------------- */
+.anki-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.anki-status-pill {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-drawer);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.anki-status-pill.ok {
+  border-color: rgba(34, 197, 94, 0.45);
+  background: rgba(34, 197, 94, 0.14);
+  color: #4ADE80;
+}
+
+body[data-theme="paper"] .anki-status-pill.ok {
+  border-color: #86EFAC;
+  background: #DCFCE7;
+  color: #15803D;
+}
+
+.anki-status-pill.error {
+  border-color: var(--danger);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.anki-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+  font-size: 11.5px;
+  color: var(--text-primary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.anki-toggle-row input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex-shrink: 0;
+  border-radius: 5px;
+  border: 1.5px solid var(--border);
+  background-color: var(--bg-drawer);
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 11px 11px;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+body[data-theme="paper"] .anki-toggle-row input[type="checkbox"] {
+  background-color: var(--bg-card);
+}
+
+.anki-toggle-row:hover input[type="checkbox"]:not(:checked):not(:disabled) {
+  border-color: var(--accent);
+  background-color: var(--token-highlight-bg);
+}
+
+.anki-toggle-row input[type="checkbox"]:checked,
+body[data-theme="paper"] .anki-toggle-row input[type="checkbox"]:checked {
+  border-color: var(--accent);
+  background-color: var(--accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 6.3L4.9 8.7L9.5 3.6' stroke='%23FFFFFF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+.anki-toggle-row:hover input[type="checkbox"]:checked:not(:disabled) {
+  opacity: 0.9;
+}
+
+.anki-toggle-row input[type="checkbox"]:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--token-highlight-bg);
+}
+
+.anki-toggle-row input[type="checkbox"]:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.anki-deck-preview {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px dashed var(--border);
+  background: var(--bg-drawer);
+  word-break: break-word;
+}
+
+.anki-deck-preview[hidden] {
+  display: none;
+}
+
+.anki-sync-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.anki-sync-btn {
+  width: 100%;
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 9px;
+}
+
+.anki-sync-banner {
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+
+.anki-sync-banner[hidden] {
+  display: none;
+}
+
+.anki-sync-banner.ok {
+  border-color: var(--accent);
+  background: var(--token-highlight-bg);
+  color: var(--token-highlight-text);
+}
+
+.anki-sync-banner.error {
+  border-color: var(--danger);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.vault-anki-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  border-radius: 999px;
+  line-height: 0;
+  overflow: hidden;
+}
+
+.vault-anki-badge.anki-exists {
+  box-shadow: 0 0 0 1.5px var(--accent);
+}
+
+.anki-badge-img {
+  height: 17px;
+  width: auto;
+  display: block;
+  border-radius: 999px;
+}
+
+.anki-badge-light,
+body[data-theme="slate"] .anki-badge-light {
+  display: none;
+}
+
+.anki-badge-dark,
+body[data-theme="slate"] .anki-badge-dark {
+  display: block;
+}
+
+body[data-theme="paper"] .anki-badge-light {
+  display: block;
+}
+
+body[data-theme="paper"] .anki-badge-dark {
+  display: none;
+}
+
+.vault-send-anki-btn.anki-force-btn {
+  border-color: var(--border);
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.vault-send-anki-btn.anki-force-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--token-highlight-bg);
+  color: var(--token-highlight-text);
+}
+
+.vault-detail-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.vault-delete-anki-btn {
+  appearance: none;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  background: transparent;
+  color: var(--danger);
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease;
+}
+
+.vault-delete-anki-btn:hover:not(:disabled) {
+  border-color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.vault-delete-anki-btn:disabled {
+  opacity: 0.45;
+  cursor: wait;
+}
+
+.action-btn-danger-solid {
+  background: #DC2626;
+  border-color: #DC2626;
+  color: #FFFFFF;
+}
+
+.action-btn-danger-solid:hover:not(:disabled) {
+  background: #B91C1C;
+  border-color: #B91C1C;
+}
+
+.vault-send-anki-btn {
+  appearance: none;
+  border: 1px solid var(--accent);
+  background: var(--token-highlight-bg);
+  color: var(--token-highlight-text);
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, opacity 120ms ease;
+}
+
+.vault-send-anki-btn:hover:not(:disabled) {
+  background: var(--accent);
+  color: #FFFFFF;
+}
+
+.vault-send-anki-btn:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+/* Bulk Anki Sync confirmation pop-up modal */
+.sync-backdrop[hidden],
+.sync-modal[hidden] {
+  display: none;
+}
+
+.sync-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  z-index: 44;
+}
+
+body[data-theme="paper"] .sync-backdrop {
+  background: rgba(28, 25, 23, 0.28);
+}
+
+.sync-modal {
+  position: fixed;
+  top: 50%;
+  left: 16px;
+  right: 16px;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.36);
+  overflow: hidden;
+  z-index: 45;
+}
+
+.sync-body {
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sync-msg {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+
+.sync-meta {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.sync-meta.warn {
+  color: var(--danger);
+}
+
+.sync-footer {
+  padding: 9px 12px;
+  background: var(--bg-drawer);
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* Full-width bottom Anki multi-select batch bar (mirrors top header bar) */
+.vault-list.has-batch-drawer {
+  padding-bottom: 56px;
+}
+
+.anki-batch-drawer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 14px;
+  background: var(--bg-card);
+  border: 0;
+  border-top: 1.5px solid #179CDE;
+  border-radius: 0;
+  box-shadow: 0 -8px 22px rgba(0, 0, 0, 0.22);
+  transform: translateY(104%);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    transform 280ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 140ms ease 140ms,
+    visibility 0s linear 280ms;
+}
+
+.batch-brand {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.batch-wordmark {
+  height: 15px;
+  width: auto;
+}
+
+.batch-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+body[data-theme="paper"] .anki-batch-drawer {
+  background: var(--bg-drawer);
+}
+
+.anki-batch-drawer.batch-open {
+  transform: translateY(0);
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease 0ms,
+    visibility 0s linear 0s;
+}
+
+.batch-btn {
+  appearance: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg-drawer);
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, opacity 120ms ease;
+}
+
+body[data-theme="paper"] .batch-btn {
+  background: var(--bg-card);
+}
+
+.batch-btn[hidden] {
+  display: none;
+}
+
+.batch-btn svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+
+.batch-delete-btn {
+  color: var(--danger);
+  border-color: rgba(239, 68, 68, 0.38);
+}
+
+.batch-delete-btn:hover:not(:disabled) {
+  border-color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.batch-send-btn {
+  color: #179CDE;
+  border-color: rgba(23, 156, 222, 0.45);
+}
+
+.batch-send-btn:hover:not(:disabled) {
+  border-color: #179CDE;
+  background: rgba(23, 156, 222, 0.16);
+}
+
+.batch-btn:disabled {
+  opacity: 0.45;
+  cursor: wait;
+}
+
+.batch-anki-logo {
+  height: 18px;
+  width: auto;
+  display: block;
+  margin-left: 2px;
+  flex-shrink: 0;
 }

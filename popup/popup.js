@@ -62,6 +62,36 @@
   const trashConfirmCancel = document.getElementById('trash-confirm-cancel');
   const trashConfirmYes = document.getElementById('trash-confirm-yes');
 
+  const ankiStatusPill = document.getElementById('anki-status-pill');
+  const ankiUrlInput = document.getElementById('anki-url-input');
+  const ankiTestBtn = document.getElementById('anki-test-btn');
+  const ankiDeckSelect = document.getElementById('anki-deck-select');
+  const ankiSubdeckInput = document.getElementById('anki-subdeck-input');
+  const ankiSplitContext = document.getElementById('anki-split-context');
+  const ankiDeckPreview = document.getElementById('anki-deck-preview');
+  const ankiModelInput = document.getElementById('anki-model-input');
+  const ankiFrontSentence = document.getElementById('anki-front-sentence');
+  const ankiEnableTts = document.getElementById('anki-enable-tts');
+  const ankiStatusText = document.getElementById('anki-status-text');
+  const ankiSyncBtn = document.getElementById('anki-sync-btn');
+  const ankiSyncBanner = document.getElementById('anki-sync-banner');
+  const syncBackdrop = document.getElementById('sync-backdrop');
+  const syncModal = document.getElementById('sync-modal');
+  const syncCloseBtn = document.getElementById('sync-close-btn');
+  const syncConfirmMsg = document.getElementById('sync-confirm-msg');
+  const syncConfirmMeta = document.getElementById('sync-confirm-meta');
+  const syncConfirmCancel = document.getElementById('sync-confirm-cancel');
+  const syncConfirmYes = document.getElementById('sync-confirm-yes');
+  const ankiDeleteBackdrop = document.getElementById('anki-delete-backdrop');
+  const ankiDeleteModal = document.getElementById('anki-delete-modal');
+  const ankiDeleteCloseBtn = document.getElementById('anki-delete-close-btn');
+  const ankiDeleteMsg = document.getElementById('anki-delete-msg');
+  const ankiDeleteCancel = document.getElementById('anki-delete-cancel');
+  const ankiDeleteYes = document.getElementById('anki-delete-yes');
+  const ankiBatchDrawer = document.getElementById('anki-batch-drawer');
+  const batchDeleteAnkiBtn = document.getElementById('batch-delete-anki-btn');
+  const batchSendAnkiBtn = document.getElementById('batch-send-anki-btn');
+
   const CHEVRON_SVG =
     '<svg class="vault-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
   const CLOSE_SVG =
@@ -91,6 +121,308 @@
   const expandedIds = new Set();
   let editingBibleId = null; // null = closed, '' = creating new, string = editing id
   let keyStatusTimer = null;
+  let ankiSettings = { ...Store.DEFAULT_ANKI_SETTINGS };
+  let ankiDecks = [];
+  let isCheckingAnki = false;
+  let isSyncingAnki = false;
+  let isSyncConfirmOpen = false;
+  let pendingSyncItemIds = null; // null = sync all unsynced, array = selected batch
+  let pendingAnkiDeleteItemIds = [];
+  let selectedBatchUnsyncedIds = [];
+  let selectedBatchSyncedIds = [];
+  let ankiBannerTimer = null;
+
+  function setAnkiPill(text, kind = '') {
+    if (!ankiStatusPill) return;
+    ankiStatusPill.textContent = text;
+    ankiStatusPill.className = 'anki-status-pill';
+    if (kind === 'ok') ankiStatusPill.classList.add('ok');
+    if (kind === 'error') ankiStatusPill.classList.add('error');
+  }
+
+  function showAnkiBanner(text, kind = '') {
+    if (!ankiSyncBanner) return;
+    ankiSyncBanner.textContent = text;
+    ankiSyncBanner.className = 'anki-sync-banner';
+    if (kind === 'ok') ankiSyncBanner.classList.add('ok');
+    if (kind === 'error') ankiSyncBanner.classList.add('error');
+    ankiSyncBanner.hidden = !text;
+    if (ankiBannerTimer) {
+      clearTimeout(ankiBannerTimer);
+      ankiBannerTimer = null;
+    }
+    if (text && kind === 'ok') {
+      ankiBannerTimer = setTimeout(() => {
+        ankiBannerTimer = null;
+        if (ankiSyncBanner) ankiSyncBanner.hidden = true;
+      }, 4500);
+    }
+  }
+
+  function createPopupAnkiBadge(item) {
+    if (!item?.syncedToAnki) return null;
+    const isExists = item.ankiStatus === 'exists';
+    const badge = document.createElement('span');
+    badge.className = isExists ? 'vault-anki-badge anki-exists' : 'vault-anki-badge';
+    badge.title = isExists ? 'Already exists in your Anki deck' : 'Synced to Anki';
+    const altText = isExists ? 'In Anki' : 'Synced to Anki';
+    const lightImg = document.createElement('img');
+    lightImg.className = 'anki-badge-img anki-badge-light';
+    lightImg.src = '../assets/anki-badge-light.png';
+    lightImg.alt = altText;
+    const darkImg = document.createElement('img');
+    darkImg.className = 'anki-badge-img anki-badge-dark';
+    darkImg.src = '../assets/anki-badge-dark.png';
+    darkImg.alt = altText;
+    badge.appendChild(lightImg);
+    badge.appendChild(darkImg);
+    return badge;
+  }
+
+  async function verifyPopupAnkiSyncedSilently() {
+    const res = await sendRuntimeMessage({ type: 'ANKI_VERIFY_SYNCED' });
+    if (res?.ok && (res.resetCount > 0 || res.matchedCount > 0)) {
+      await refreshSavedItems();
+    }
+  }
+
+  function formatAnkiSyncSummary(res) {
+    const parts = [];
+    if (res.added > 0) parts.push(`Added ${res.added}`);
+    if (res.skippedDuplicates > 0) parts.push(`${res.skippedDuplicates} already in Anki`);
+    if (res.failed > 0) parts.push(`${res.failed} failed`);
+    return parts.length > 0 ? parts.join(' · ') : 'Everything is already synced.';
+  }
+
+  function formatAnkiDeckPreview(settingsObj) {
+    const baseDeck = Store.resolveAnkiBaseDeck(settingsObj);
+    if (!baseDeck) return '';
+    return settingsObj.splitSubdeckByContext ? `${baseDeck}::<Context>` : baseDeck;
+  }
+
+  function renderAnkiDeckPreview() {
+    if (!ankiDeckPreview) return;
+    const draft = {
+      ...ankiSettings,
+      subdeckName:
+        ankiSubdeckInput && document.activeElement === ankiSubdeckInput
+          ? Store.sanitizeAnkiDeckSegment(ankiSubdeckInput.value, '')
+          : ankiSettings.subdeckName
+    };
+    const preview = formatAnkiDeckPreview(draft);
+    ankiDeckPreview.hidden = !preview;
+    ankiDeckPreview.textContent = preview ? `Syncing to: ${preview}` : '';
+  }
+
+  function renderAnkiControls() {
+    if (ankiUrlInput && document.activeElement !== ankiUrlInput) {
+      ankiUrlInput.value = ankiSettings.url || Store.DEFAULT_ANKI_SETTINGS.url;
+    }
+    if (ankiSubdeckInput && document.activeElement !== ankiSubdeckInput) {
+      ankiSubdeckInput.value =
+        typeof ankiSettings.subdeckName === 'string'
+          ? ankiSettings.subdeckName
+          : Store.DEFAULT_ANKI_SETTINGS.subdeckName;
+    }
+    if (ankiSplitContext) {
+      ankiSplitContext.checked = Boolean(ankiSettings.splitSubdeckByContext);
+    }
+    if (ankiModelInput && document.activeElement !== ankiModelInput) {
+      ankiModelInput.value = ankiSettings.modelName || Store.DEFAULT_ANKI_SETTINGS.modelName;
+    }
+    if (ankiFrontSentence) {
+      ankiFrontSentence.checked = Boolean(ankiSettings.showSentenceOnFront);
+    }
+    if (ankiEnableTts) {
+      ankiEnableTts.checked = ankiSettings.enableTts !== false;
+    }
+    if (ankiDeckSelect) {
+      const savedDeck = ankiSettings.deckName || '';
+      const deckList = ankiDecks.slice();
+      if (savedDeck && !deckList.includes(savedDeck)) {
+        deckList.unshift(savedDeck);
+      }
+      ankiDeckSelect.replaceChildren();
+      ankiDeckSelect.appendChild(new Option('Select Anki deck…', ''));
+      for (const name of deckList) {
+        ankiDeckSelect.appendChild(new Option(name, name));
+      }
+      ankiDeckSelect.value = savedDeck;
+    }
+    renderAnkiDeckPreview();
+    renderAnkiSyncButton();
+  }
+
+  function renderAnkiSyncButton() {
+    if (!ankiSyncBtn) return;
+    const unsyncedCount = savedItems.filter((i) => !i.syncedToAnki).length;
+    ankiSyncBtn.textContent = isSyncingAnki
+      ? 'Syncing to Anki…'
+      : `Sync New to Anki (${unsyncedCount})`;
+    ankiSyncBtn.disabled = isSyncingAnki || unsyncedCount === 0;
+  }
+
+  function sendRuntimeMessage(payload) {
+    return new Promise((resolve) => {
+      try {
+        if (!chrome?.runtime?.sendMessage) {
+          resolve({ ok: false, error: 'Extension messaging unavailable.' });
+          return;
+        }
+        chrome.runtime.sendMessage(payload, (response) => {
+          if (chrome.runtime?.lastError) {
+            resolve({ ok: false, error: chrome.runtime.lastError.message || 'Messaging failed.' });
+            return;
+          }
+          resolve(response || { ok: false, error: 'Empty response from background worker.' });
+        });
+      } catch (err) {
+        resolve({ ok: false, error: String(err?.message || err) });
+      }
+    });
+  }
+
+  async function handleAnkiCheck() {
+    if (isCheckingAnki) return;
+    isCheckingAnki = true;
+    if (ankiTestBtn) ankiTestBtn.disabled = true;
+    setAnkiPill('Checking…');
+    setStatus(ankiStatusText, '');
+
+    const typedUrl = (ankiUrlInput?.value || '').trim().replace(/\/+$/, '') || Store.DEFAULT_ANKI_SETTINGS.url;
+    ankiSettings = await Store.saveAnkiSettings({ url: typedUrl });
+
+    const res = await sendRuntimeMessage({ type: 'ANKI_CHECK', url: typedUrl });
+    isCheckingAnki = false;
+    if (ankiTestBtn) ankiTestBtn.disabled = false;
+
+    if (!res?.ok) {
+      setAnkiPill('Anki not reachable', 'error');
+      setStatus(ankiStatusText, res?.error || 'Could not reach AnkiConnect.', 'error');
+      return;
+    }
+
+    ankiDecks = Array.isArray(res.decks) ? res.decks : [];
+    setAnkiPill(`Connected · v${res.version}`, 'ok');
+    renderAnkiControls();
+
+    const modelName = ankiSettings.modelName || 'WatchBuddy';
+    const hasModel = Array.isArray(res.models) && res.models.includes(modelName);
+    setStatus(
+      ankiStatusText,
+      ankiDecks.length === 0
+        ? 'Connected, no decks found in Anki.'
+        : hasModel
+          ? `${ankiDecks.length} deck(s) loaded · "${modelName}" note type ready.`
+          : `${ankiDecks.length} deck(s) loaded · "${modelName}" will be created on first sync.`,
+      'ok'
+    );
+  }
+
+  function updatePopupBatchBar(filteredItems = []) {
+    if (!ankiBatchDrawer || !batchDeleteAnkiBtn || !batchSendAnkiBtn) return;
+    const isSavedActive = activeTab === 'saved';
+    const selected = isSavedActive ? filteredItems.filter((item) => expandedIds.has(item.id)) : [];
+    selectedBatchSyncedIds = selected.filter((i) => i.syncedToAnki).map((i) => i.id);
+    selectedBatchUnsyncedIds = selected.filter((i) => !i.syncedToAnki).map((i) => i.id);
+
+    const showBar =
+      isSavedActive &&
+      selected.length >= 2 &&
+      (selectedBatchSyncedIds.length > 0 || selectedBatchUnsyncedIds.length > 0);
+
+    batchDeleteAnkiBtn.hidden = selectedBatchSyncedIds.length === 0;
+    batchDeleteAnkiBtn.disabled = isSyncingAnki;
+    batchDeleteAnkiBtn.title = `Delete ${selectedBatchSyncedIds.length} from Anki`;
+    batchDeleteAnkiBtn.setAttribute('aria-label', batchDeleteAnkiBtn.title);
+
+    batchSendAnkiBtn.hidden = selectedBatchUnsyncedIds.length === 0;
+    batchSendAnkiBtn.disabled = isSyncingAnki;
+    batchSendAnkiBtn.title = `Send ${selectedBatchUnsyncedIds.length} to Anki`;
+    batchSendAnkiBtn.setAttribute('aria-label', batchSendAnkiBtn.title);
+
+    ankiBatchDrawer.classList.toggle('batch-open', showBar);
+    ankiBatchDrawer.setAttribute('aria-hidden', String(!showBar));
+    if (vaultList) {
+      vaultList.classList.toggle('has-batch-drawer', showBar);
+    }
+  }
+
+  async function handleAnkiSync(itemId = '', forceAdd = false, itemIds = null) {
+    if (isSyncingAnki) return;
+    const batchIds = Array.isArray(itemIds) && itemIds.length > 0 ? itemIds.slice() : null;
+    isSyncingAnki = true;
+    renderAnkiSyncButton();
+    if (itemId || batchIds) {
+      renderVault();
+    }
+    showAnkiBanner('Syncing with Anki…', '');
+
+    const res = await sendRuntimeMessage({
+      type: 'ANKI_SYNC_ITEMS',
+      ...(itemId ? { itemId } : {}),
+      ...(batchIds ? { itemIds: batchIds } : {}),
+      ...(forceAdd ? { forceAdd: true } : {})
+    });
+
+    isSyncingAnki = false;
+    if (!res?.ok) {
+      showAnkiBanner(res?.error || 'Anki sync failed.', 'error');
+      renderAnkiSyncButton();
+      renderVault();
+      return;
+    }
+
+    const summary = formatAnkiSyncSummary(res);
+    if (res.failed > 0) {
+      const detail = Array.isArray(res.errors) && res.errors[0] ? ` (${res.errors[0]})` : '';
+      showAnkiBanner(`${summary}${detail}`, 'error');
+    } else {
+      showAnkiBanner(summary, 'ok');
+    }
+    await refreshSavedItems();
+  }
+
+  async function handleAnkiDelete(itemIdOrIds) {
+    const ids = Array.isArray(itemIdOrIds)
+      ? itemIdOrIds.map((id) => String(id || '').trim()).filter(Boolean)
+      : itemIdOrIds
+        ? [String(itemIdOrIds).trim()]
+        : [];
+    if (isSyncingAnki || ids.length === 0) return;
+    isSyncingAnki = true;
+    renderAnkiSyncButton();
+    renderVault();
+    showAnkiBanner('Deleting from Anki…', '');
+
+    const res = await sendRuntimeMessage(
+      ids.length === 1
+        ? { type: 'ANKI_DELETE_NOTE', itemId: ids[0] }
+        : { type: 'ANKI_DELETE_NOTE', itemIds: ids }
+    );
+
+    isSyncingAnki = false;
+    if (!res?.ok) {
+      showAnkiBanner(res?.error || 'Could not delete from Anki.', 'error');
+      renderAnkiSyncButton();
+      renderVault();
+      return;
+    }
+
+    await refreshSavedItems();
+    const deletedCount = Number.isFinite(res.deletedCount)
+      ? res.deletedCount
+      : res.deletedNoteId !== null
+        ? 1
+        : 0;
+    const msg =
+      deletedCount > 1
+        ? `Deleted ${deletedCount} notes from Anki.`
+        : deletedCount === 1
+          ? 'Deleted from Anki.'
+          : 'Removed Anki link (note already gone).';
+    showAnkiBanner(msg, 'ok');
+  }
 
   function setStatus(el, text, kind = '') {
     el.textContent = text;
@@ -341,6 +673,7 @@
     });
 
     if (filtered.length === 0) {
+      updatePopupBatchBar([]);
       const empty = document.createElement('div');
       empty.className = 'vault-empty';
       empty.textContent =
@@ -350,6 +683,8 @@
       vaultList.appendChild(empty);
       return;
     }
+
+    updatePopupBatchBar(filtered);
 
     for (const item of filtered) {
       const isExpanded = expandedIds.has(item.id);
@@ -391,6 +726,11 @@
         aiBadge.className = 'vault-ai-badge';
         aiBadge.textContent = 'AI';
         termWrap.appendChild(aiBadge);
+      }
+
+      if (item.syncedToAnki) {
+        const ankiBadge = createPopupAnkiBadge(item);
+        if (ankiBadge) termWrap.appendChild(ankiBadge);
       }
 
       const chevronWrap = document.createElement('span');
@@ -500,6 +840,48 @@
       dateEl.className = 'vault-date';
       dateEl.textContent = formatSavedDate(item.savedAt);
 
+      const footerActions = document.createElement('div');
+      footerActions.className = 'vault-detail-actions';
+
+      if (!item.syncedToAnki) {
+        const sendAnkiBtn = document.createElement('button');
+        sendAnkiBtn.type = 'button';
+        sendAnkiBtn.className = 'vault-send-anki-btn';
+        sendAnkiBtn.textContent = isSyncingAnki ? 'Sending…' : 'Send to Anki';
+        sendAnkiBtn.disabled = isSyncingAnki;
+        sendAnkiBtn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          await handleAnkiSync(item.id, false);
+        });
+        footerActions.appendChild(sendAnkiBtn);
+      } else if (item.ankiStatus === 'exists') {
+        const addAnywayBtn = document.createElement('button');
+        addAnywayBtn.type = 'button';
+        addAnywayBtn.className = 'vault-send-anki-btn anki-force-btn';
+        addAnywayBtn.textContent = isSyncingAnki ? 'Adding…' : 'Add anyway';
+        addAnywayBtn.title = 'Create a separate WatchBuddy note even though a match exists in Anki';
+        addAnywayBtn.disabled = isSyncingAnki;
+        addAnywayBtn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          await handleAnkiSync(item.id, true);
+        });
+        footerActions.appendChild(addAnywayBtn);
+      }
+
+      if (item.syncedToAnki) {
+        const deleteAnkiBtn = document.createElement('button');
+        deleteAnkiBtn.type = 'button';
+        deleteAnkiBtn.className = 'vault-delete-anki-btn';
+        deleteAnkiBtn.textContent = 'Delete from Anki';
+        deleteAnkiBtn.title = 'Delete this note and its cards from Anki';
+        deleteAnkiBtn.disabled = isSyncingAnki;
+        deleteAnkiBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          setAnkiDeleteOpen(item);
+        });
+        footerActions.appendChild(deleteAnkiBtn);
+      }
+
       const deleteBtn = document.createElement('button');
       deleteBtn.type = 'button';
       deleteBtn.className = 'vault-delete-btn';
@@ -513,7 +895,8 @@
         await refreshSavedItems();
       });
 
-      footer.append(dateEl, deleteBtn);
+      footerActions.appendChild(deleteBtn);
+      footer.append(dateEl, footerActions);
       details.appendChild(footer);
 
       card.append(summary, details);
@@ -528,13 +911,103 @@
     vaultSourceTrigger.setAttribute('aria-expanded', String(isVaultSourceOpen));
   }
 
+  function setAnkiDeleteOpen(itemOrItems = null) {
+    const items = Array.isArray(itemOrItems)
+      ? itemOrItems.filter((entry) => entry && entry.id)
+      : itemOrItems && itemOrItems.id
+        ? [itemOrItems]
+        : [];
+    pendingAnkiDeleteItemIds = items.map((entry) => entry.id);
+    const isOpenNow = pendingAnkiDeleteItemIds.length > 0;
+    if (!ankiDeleteModal || !ankiDeleteBackdrop) return;
+    if (isOpenNow) {
+      setVaultSourceOpen(false);
+      setTrashOpen(false);
+      setSyncConfirmOpen(false);
+      if (ankiDeleteMsg) {
+        if (items.length === 1) {
+          const label = items[0].baseForm || items[0].target || 'this note';
+          ankiDeleteMsg.textContent = `Permanently delete “${label}” from Anki?`;
+        } else {
+          ankiDeleteMsg.textContent = `Permanently delete ${items.length} selected notes from Anki?`;
+        }
+      }
+      if (ankiDeleteYes) {
+        ankiDeleteYes.disabled = isSyncingAnki;
+      }
+    }
+    body.classList.toggle('trash-open', isOpenNow || isSyncConfirmOpen || isTrashOpen);
+    ankiDeleteBackdrop.hidden = !isOpenNow;
+    ankiDeleteModal.hidden = !isOpenNow;
+  }
+
+  async function setSyncConfirmOpen(open, itemIds = null) {
+    isSyncConfirmOpen = Boolean(open);
+    pendingSyncItemIds =
+      isSyncConfirmOpen && Array.isArray(itemIds) && itemIds.length > 0
+        ? itemIds.slice()
+        : null;
+    if (!syncModal || !syncBackdrop) return;
+    if (isSyncConfirmOpen) {
+      setVaultSourceOpen(false);
+      setTrashOpen(false);
+      setAnkiDeleteOpen(null);
+      ankiSettings = await Store.getAnkiSettings();
+      const idSet = pendingSyncItemIds ? new Set(pendingSyncItemIds) : null;
+      const unsynced = idSet
+        ? savedItems.filter((i) => idSet.has(i.id) && !i.syncedToAnki)
+        : savedItems.filter((i) => !i.syncedToAnki);
+      const total = unsynced.length;
+      const wordCount = unsynced.filter((i) => i.type === 'word').length;
+      const phraseCount = total - wordCount;
+      const noun = idSet
+        ? total === 1
+          ? 'selected bookmark'
+          : 'selected bookmarks'
+        : total === 1
+          ? 'new bookmark'
+          : 'new bookmarks';
+      const deckName = String(ankiSettings?.deckName || '').trim();
+
+      if (syncConfirmMsg) {
+        syncConfirmMsg.textContent =
+          total > 0 ? `Sync ${total} ${noun} to Anki?` : 'All bookmarks are already synced.';
+      }
+      if (syncConfirmMeta) {
+        syncConfirmMeta.className = 'sync-meta';
+        if (!deckName) {
+          syncConfirmMeta.textContent =
+            'No target deck selected yet. Pick a deck in Settings -> AnkiConnect first.';
+          syncConfirmMeta.classList.add('warn');
+        } else {
+          const breakdown = [];
+          if (wordCount > 0) breakdown.push(`${wordCount} ${wordCount === 1 ? 'word' : 'words'}`);
+          if (phraseCount > 0) {
+            breakdown.push(`${phraseCount} ${phraseCount === 1 ? 'phrase' : 'phrases'}`);
+          }
+          const previewPath = formatAnkiDeckPreview(ankiSettings) || deckName;
+          breakdown.push(`Deck: ${previewPath}`);
+          syncConfirmMeta.textContent = breakdown.join(' · ');
+        }
+      }
+      if (syncConfirmYes) {
+        syncConfirmYes.disabled = !deckName || total === 0 || isSyncingAnki;
+      }
+    }
+    body.classList.toggle('trash-open', isSyncConfirmOpen || isTrashOpen || pendingAnkiDeleteItemIds.length > 0);
+    syncBackdrop.hidden = !isSyncConfirmOpen;
+    syncModal.hidden = !isSyncConfirmOpen;
+  }
+
   function setTrashOpen(open) {
     isTrashOpen = Boolean(open);
     isConfirmingClear = false;
     if (isTrashOpen) {
       setVaultSourceOpen(false);
+      setSyncConfirmOpen(false);
+      setAnkiDeleteOpen(null);
     }
-    body.classList.toggle('trash-open', isTrashOpen);
+    body.classList.toggle('trash-open', isTrashOpen || isSyncConfirmOpen || pendingAnkiDeleteItemIds.length > 0);
     if (trashBackdrop) trashBackdrop.hidden = !isTrashOpen;
     if (trashModal) trashModal.hidden = !isTrashOpen;
     if (isTrashOpen) {
@@ -594,6 +1067,11 @@
         aiBadge.className = 'vault-ai-badge';
         aiBadge.textContent = 'AI';
         termWrap.appendChild(aiBadge);
+      }
+
+      if (item.syncedToAnki) {
+        const ankiBadge = createPopupAnkiBadge(item);
+        if (ankiBadge) termWrap.appendChild(ankiBadge);
       }
 
       info.appendChild(termWrap);
@@ -677,12 +1155,18 @@
       deletedItems = [];
     }
     renderTabs();
+    renderAnkiSyncButton();
     renderVault();
     renderTrash();
   }
 
   async function refreshFromStorage() {
-    state = await Store.getSettings();
+    const [nextState, nextAnki] = await Promise.all([
+      Store.getSettings(),
+      Store.getAnkiSettings()
+    ]);
+    state = nextState;
+    ankiSettings = nextAnki;
     renderTheme();
     if (document.activeElement !== keyInput) {
       keyInput.value = state.apiKey;
@@ -692,6 +1176,7 @@
     }
     renderModelControls();
     renderBibleControls();
+    renderAnkiControls();
     await refreshSavedItems();
   }
 
@@ -702,6 +1187,9 @@
       renderTabs();
       if (activeTab === 'saved') {
         renderVault();
+        verifyPopupAnkiSyncedSilently();
+      } else {
+        updatePopupBatchBar([]);
       }
     });
   }
@@ -763,6 +1251,16 @@
     });
   }
   window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && pendingAnkiDeleteItemIds.length > 0) {
+      e.preventDefault();
+      setAnkiDeleteOpen(null);
+      return;
+    }
+    if (e.key === 'Escape' && isSyncConfirmOpen) {
+      e.preventDefault();
+      setSyncConfirmOpen(false);
+      return;
+    }
     if (e.key === 'Escape' && isTrashOpen) {
       e.preventDefault();
       setTrashOpen(false);
@@ -890,6 +1388,178 @@
     }
   });
 
+  if (ankiTestBtn) {
+    ankiTestBtn.addEventListener('click', handleAnkiCheck);
+  }
+  if (ankiUrlInput) {
+    ankiUrlInput.addEventListener('change', async () => {
+      const url = ankiUrlInput.value.trim().replace(/\/+$/, '') || Store.DEFAULT_ANKI_SETTINGS.url;
+      ankiSettings = await Store.saveAnkiSettings({ url });
+    });
+    ankiUrlInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        handleAnkiCheck();
+      }
+    });
+  }
+  if (ankiDeckSelect) {
+    ankiDeckSelect.addEventListener('change', async () => {
+      ankiSettings = await Store.saveAnkiSettings({ deckName: ankiDeckSelect.value });
+      renderAnkiDeckPreview();
+      if (ankiSettings.deckName) {
+        setStatus(ankiStatusText, `Target deck: ${formatAnkiDeckPreview(ankiSettings)}`, 'ok');
+      } else {
+        setStatus(ankiStatusText, '');
+      }
+    });
+  }
+  if (ankiSubdeckInput) {
+    ankiSubdeckInput.addEventListener('input', renderAnkiDeckPreview);
+    ankiSubdeckInput.addEventListener('change', async () => {
+      const subdeckName = Store.sanitizeAnkiDeckSegment(ankiSubdeckInput.value, '');
+      ankiSettings = await Store.saveAnkiSettings({ subdeckName });
+      ankiSubdeckInput.value = ankiSettings.subdeckName;
+      renderAnkiDeckPreview();
+    });
+  }
+  if (ankiSplitContext) {
+    ankiSplitContext.addEventListener('change', async () => {
+      const nextSplit = Boolean(ankiSplitContext.checked);
+      ankiSettings = await Store.saveAnkiSettings({ splitSubdeckByContext: nextSplit });
+      renderAnkiDeckPreview();
+      if (!ankiSettings.deckName) {
+        setStatus(ankiStatusText, 'Saved. Pick a parent deck to apply subdeck split.', '');
+        return;
+      }
+      setStatus(ankiStatusText, 'Reorganizing Anki subdecks…', '');
+      const res = await sendRuntimeMessage({ type: 'ANKI_REORGANIZE_DECKS' });
+      if (!res?.ok) {
+        setStatus(
+          ankiStatusText,
+          'Saved (open Anki to reorganize existing cards).',
+          ''
+        );
+        return;
+      }
+      const n = res.movedCards || 0;
+      const cardWord = n === 1 ? 'card' : 'cards';
+      if (res.mode === 'split') {
+        setStatus(
+          ankiStatusText,
+          n > 0
+            ? `Moved ${n} ${cardWord} into context subdecks.`
+            : 'Context subdecks enabled (no existing WatchBuddy cards to move).',
+          'ok'
+        );
+      } else {
+        const cleaned =
+          res.removedEmptyDecks > 0
+            ? ` · removed ${res.removedEmptyDecks} empty subdeck${res.removedEmptyDecks === 1 ? '' : 's'}`
+            : '';
+        setStatus(
+          ankiStatusText,
+          n > 0
+            ? `Merged ${n} ${cardWord} into ${res.baseDeck}${cleaned}.`
+            : `Merged into ${res.baseDeck}${cleaned}.`,
+          'ok'
+        );
+      }
+    });
+  }
+  if (ankiModelInput) {
+    ankiModelInput.addEventListener('change', async () => {
+      const modelName = ankiModelInput.value.trim() || Store.DEFAULT_ANKI_SETTINGS.modelName;
+      ankiSettings = await Store.saveAnkiSettings({ modelName });
+      ankiModelInput.value = ankiSettings.modelName;
+    });
+  }
+  function formatEnsureModelStatus(res) {
+    if (res?.ok) {
+      if (res.backfilled > 0) {
+        return {
+          text: `Template updated (${res.backfilled} card${res.backfilled === 1 ? '' : 's'} updated for TTS).`,
+          kind: 'ok'
+        };
+      }
+      return { text: 'Template updated.', kind: 'ok' };
+    }
+    const errMsg = String(res?.error || '').trim();
+    if (errMsg && !/not reachable|timed out/i.test(errMsg)) {
+      return { text: errMsg, kind: 'error' };
+    }
+    return { text: 'Saved (updates on next sync).', kind: '' };
+  }
+
+  if (ankiFrontSentence) {
+    ankiFrontSentence.addEventListener('change', async () => {
+      ankiSettings = await Store.saveAnkiSettings({
+        showSentenceOnFront: Boolean(ankiFrontSentence.checked)
+      });
+      const res = await sendRuntimeMessage({ type: 'ANKI_ENSURE_MODEL' });
+      const status = formatEnsureModelStatus(res);
+      setStatus(ankiStatusText, status.text, status.kind);
+    });
+  }
+  if (ankiEnableTts) {
+    ankiEnableTts.addEventListener('change', async () => {
+      ankiSettings = await Store.saveAnkiSettings({
+        enableTts: Boolean(ankiEnableTts.checked)
+      });
+      const res = await sendRuntimeMessage({ type: 'ANKI_ENSURE_MODEL' });
+      const status = formatEnsureModelStatus(res);
+      setStatus(ankiStatusText, status.text, status.kind);
+    });
+  }
+  if (ankiSyncBtn) {
+    ankiSyncBtn.addEventListener('click', () => setSyncConfirmOpen(true));
+  }
+  if (syncCloseBtn) {
+    syncCloseBtn.addEventListener('click', () => setSyncConfirmOpen(false));
+  }
+  if (syncBackdrop) {
+    syncBackdrop.addEventListener('click', () => setSyncConfirmOpen(false));
+  }
+  if (syncConfirmCancel) {
+    syncConfirmCancel.addEventListener('click', () => setSyncConfirmOpen(false));
+  }
+  if (syncConfirmYes) {
+    syncConfirmYes.addEventListener('click', () => {
+      const ids = Array.isArray(pendingSyncItemIds) ? pendingSyncItemIds.slice() : null;
+      setSyncConfirmOpen(false);
+      handleAnkiSync('', false, ids);
+    });
+  }
+  if (ankiDeleteCloseBtn) {
+    ankiDeleteCloseBtn.addEventListener('click', () => setAnkiDeleteOpen(null));
+  }
+  if (ankiDeleteBackdrop) {
+    ankiDeleteBackdrop.addEventListener('click', () => setAnkiDeleteOpen(null));
+  }
+  if (ankiDeleteCancel) {
+    ankiDeleteCancel.addEventListener('click', () => setAnkiDeleteOpen(null));
+  }
+  if (ankiDeleteYes) {
+    ankiDeleteYes.addEventListener('click', () => {
+      const ids = pendingAnkiDeleteItemIds.slice();
+      setAnkiDeleteOpen(null);
+      if (ids.length > 0) handleAnkiDelete(ids);
+    });
+  }
+  if (batchDeleteAnkiBtn) {
+    batchDeleteAnkiBtn.addEventListener('click', () => {
+      if (selectedBatchSyncedIds.length === 0) return;
+      const selected = savedItems.filter((i) => selectedBatchSyncedIds.includes(i.id));
+      if (selected.length > 0) setAnkiDeleteOpen(selected);
+    });
+  }
+  if (batchSendAnkiBtn) {
+    batchSendAnkiBtn.addEventListener('click', () => {
+      if (selectedBatchUnsyncedIds.length === 0) return;
+      setSyncConfirmOpen(true, selectedBatchUnsyncedIds.slice());
+    });
+  }
+
   try {
     chrome.storage.onChanged.addListener((changes, areaName) => {
       if (areaName !== 'local') return;
@@ -899,6 +1569,11 @@
         changes[Store.KEYS.ACTIVE_BIBLE_ID]
       ) {
         refreshFromStorage();
+      } else if (changes[Store.KEYS.ANKI_SETTINGS]) {
+        Store.getAnkiSettings().then((next) => {
+          ankiSettings = next;
+          renderAnkiControls();
+        });
       } else if (changes[Store.KEYS.SAVED_ITEMS] || changes[Store.KEYS.TRASH_ITEMS]) {
         refreshSavedItems();
       }

@@ -8,6 +8,16 @@
   const MAX_SESSION_TURNS = 40; // 20 user + model Q&A pairs
   const MAX_TRASH_ITEMS = 100;
 
+  const DEFAULT_ANKI_SETTINGS = {
+    url: 'http://127.0.0.1:8765',
+    deckName: '',
+    subdeckName: 'WatchBuddy',
+    splitSubdeckByContext: false,
+    modelName: 'WatchBuddy',
+    showSentenceOnFront: true,
+    enableTts: true
+  };
+
   const KEYS = {
     THEME: 'wb_theme',
     GEMINI_API_KEY: 'wb_gemini_api_key',
@@ -17,7 +27,8 @@
     ACTIVE_BIBLE_ID: 'wb_active_bible_id',
     EPISODE_SESSIONS: 'wb_episode_sessions',
     SAVED_ITEMS: 'savedItems',
-    TRASH_ITEMS: 'deletedItems'
+    TRASH_ITEMS: 'deletedItems',
+    ANKI_SETTINGS: 'ankiSettings'
   };
 
   function getArea() {
@@ -328,7 +339,7 @@
   }
 
   function sanitizeSavedItem(raw) {
-    return {
+    const item = {
       id: typeof raw?.id === 'string' && raw.id.trim() ? raw.id.trim() : makeSavedItemId(),
       type: raw?.type === 'word' ? 'word' : 'phrase',
       target: String(raw?.target || '').trim(),
@@ -344,6 +355,200 @@
       savedAt: Number.isFinite(raw?.savedAt) ? raw.savedAt : Date.now(),
       syncedToAnki: Boolean(raw?.syncedToAnki)
     };
+    if (Number.isFinite(raw?.ankiNoteId)) {
+      item.ankiNoteId = raw.ankiNoteId;
+    } else if (typeof raw?.ankiNoteId === 'string' && raw.ankiNoteId.trim()) {
+      item.ankiNoteId = raw.ankiNoteId.trim();
+    } else if (raw?.ankiNoteId === null) {
+      item.ankiNoteId = null;
+    }
+    if (Number.isFinite(raw?.matchedAnkiNoteId)) {
+      item.matchedAnkiNoteId = raw.matchedAnkiNoteId;
+    } else if (typeof raw?.matchedAnkiNoteId === 'string' && raw.matchedAnkiNoteId.trim()) {
+      item.matchedAnkiNoteId = raw.matchedAnkiNoteId.trim();
+    } else if (raw?.matchedAnkiNoteId === null) {
+      item.matchedAnkiNoteId = null;
+    }
+    if (
+      raw?.ankiStatus === 'exists' ||
+      raw?.ankiStatus === 'synced' ||
+      raw?.ankiStatus === 'unsynced'
+    ) {
+      item.ankiStatus = raw.ankiStatus;
+    }
+    return item;
+  }
+
+  // ---------------------------------------------------------------------------
+  // v0.2.2: AnkiConnect Settings & Sync State
+  // ---------------------------------------------------------------------------
+  function sanitizeAnkiDeckSegment(raw, fallback = 'General Russian') {
+    const cleaned = String(raw || '')
+      .replace(/::+/g, ' ')
+      .replace(/["']/g, '')
+      .replace(/\s+/g, ' ')
+      .replace(/^:+|:+$/g, '')
+      .trim();
+    return cleaned || fallback;
+  }
+
+  function resolveAnkiBaseDeck(ankiSettings) {
+    const parent = String(ankiSettings?.deckName || '').trim();
+    if (!parent) return '';
+    const sub = sanitizeAnkiDeckSegment(ankiSettings?.subdeckName || '', '');
+    if (!sub || parent === sub || parent.endsWith(`::${sub}`)) {
+      return parent;
+    }
+    return `${parent}::${sub}`;
+  }
+
+  function resolveAnkiTargetDeck(ankiSettings, source = '') {
+    const baseDeck = resolveAnkiBaseDeck(ankiSettings);
+    if (!baseDeck) return '';
+    if (!ankiSettings?.splitSubdeckByContext) {
+      return baseDeck;
+    }
+    const ctx = sanitizeAnkiDeckSegment(source, 'General Russian');
+    return baseDeck.endsWith(`::${ctx}`) ? baseDeck : `${baseDeck}::${ctx}`;
+  }
+
+  function sanitizeAnkiSettings(raw) {
+    const rawUrl = String(raw?.url || '').trim().replace(/\/+$/, '');
+    const deckName = String(raw?.deckName || '').trim();
+    const subdeckName =
+      typeof raw?.subdeckName === 'string'
+        ? sanitizeAnkiDeckSegment(raw.subdeckName, '')
+        : DEFAULT_ANKI_SETTINGS.subdeckName;
+    const splitSubdeckByContext =
+      typeof raw?.splitSubdeckByContext === 'boolean'
+        ? raw.splitSubdeckByContext
+        : DEFAULT_ANKI_SETTINGS.splitSubdeckByContext;
+    const modelName = String(raw?.modelName || '').trim() || DEFAULT_ANKI_SETTINGS.modelName;
+    const showSentenceOnFront =
+      typeof raw?.showSentenceOnFront === 'boolean'
+        ? raw.showSentenceOnFront
+        : DEFAULT_ANKI_SETTINGS.showSentenceOnFront;
+    const enableTts =
+      typeof raw?.enableTts === 'boolean'
+        ? raw.enableTts
+        : DEFAULT_ANKI_SETTINGS.enableTts;
+
+    return {
+      url: rawUrl || DEFAULT_ANKI_SETTINGS.url,
+      deckName,
+      subdeckName,
+      splitSubdeckByContext,
+      modelName,
+      showSentenceOnFront,
+      enableTts
+    };
+  }
+
+  async function getAnkiSettings() {
+    const raw = await storageGet([KEYS.ANKI_SETTINGS]);
+    return sanitizeAnkiSettings(raw[KEYS.ANKI_SETTINGS]);
+  }
+
+  async function saveAnkiSettings(partial = {}) {
+    const current = await getAnkiSettings();
+    const next = sanitizeAnkiSettings({
+      ...current,
+      ...(partial && typeof partial === 'object' ? partial : {})
+    });
+    await storageSet({ [KEYS.ANKI_SETTINGS]: next });
+    return next;
+  }
+
+  async function markItemsSynced(results) {
+    const list = Array.isArray(results) ? results : [];
+    const lookup = new Map();
+    for (const entry of list) {
+      if (typeof entry === 'string') {
+        const id = entry.trim();
+        if (id) lookup.set(id, {});
+      } else if (entry && typeof entry === 'object' && typeof entry.id === 'string') {
+        const id = entry.id.trim();
+        if (id) lookup.set(id, entry);
+      }
+    }
+    if (lookup.size === 0) {
+      return getSavedItems();
+    }
+
+    const items = await getSavedItems();
+    let changed = false;
+    const nextItems = items.map((item) => {
+      if (!lookup.has(item.id)) return item;
+      const info = lookup.get(item.id);
+      const nextStatus = info?.ankiStatus === 'exists' ? 'exists' : 'synced';
+      const updated = { ...item, syncedToAnki: true, ankiStatus: nextStatus };
+      if (Number.isFinite(info?.ankiNoteId)) {
+        updated.ankiNoteId = info.ankiNoteId;
+      } else if (typeof info?.ankiNoteId === 'string' && info.ankiNoteId.trim()) {
+        updated.ankiNoteId = info.ankiNoteId.trim();
+      } else if (info?.ankiNoteId === null) {
+        updated.ankiNoteId = null;
+      }
+      if (Number.isFinite(info?.matchedAnkiNoteId)) {
+        updated.matchedAnkiNoteId = info.matchedAnkiNoteId;
+      } else if (typeof info?.matchedAnkiNoteId === 'string' && info.matchedAnkiNoteId.trim()) {
+        updated.matchedAnkiNoteId = info.matchedAnkiNoteId.trim();
+      } else if (info?.matchedAnkiNoteId === null) {
+        updated.matchedAnkiNoteId = null;
+      }
+      if (
+        !item.syncedToAnki ||
+        item.ankiStatus !== updated.ankiStatus ||
+        updated.ankiNoteId !== item.ankiNoteId ||
+        updated.matchedAnkiNoteId !== item.matchedAnkiNoteId
+      ) {
+        changed = true;
+      }
+      return updated;
+    });
+
+    if (changed) {
+      await storageSet({ [KEYS.SAVED_ITEMS]: nextItems });
+    }
+    return nextItems;
+  }
+
+  async function markItemsUnsynced(ids) {
+    const idSet = new Set(
+      (Array.isArray(ids) ? ids : [])
+        .map((id) => String(id || '').trim())
+        .filter(Boolean)
+    );
+    const items = await getSavedItems();
+    if (idSet.size === 0) {
+      return { resetCount: 0, items };
+    }
+
+    let resetCount = 0;
+    const nextItems = items.map((item) => {
+      if (!idSet.has(item.id)) return item;
+      if (
+        item.syncedToAnki ||
+        item.ankiNoteId !== null ||
+        item.matchedAnkiNoteId != null ||
+        item.ankiStatus !== 'unsynced'
+      ) {
+        resetCount += 1;
+        return {
+          ...item,
+          syncedToAnki: false,
+          ankiNoteId: null,
+          matchedAnkiNoteId: null,
+          ankiStatus: 'unsynced'
+        };
+      }
+      return item;
+    });
+
+    if (resetCount > 0) {
+      await storageSet({ [KEYS.SAVED_ITEMS]: nextItems });
+    }
+    return { resetCount, items: nextItems };
   }
 
   function findSavedItemMatch(items, candidate) {
@@ -553,6 +758,7 @@
     DEFAULT_MODEL,
     PRESET_MODELS,
     CUSTOM_MODEL_SENTINEL,
+    DEFAULT_ANKI_SETTINGS,
     KEYS,
     normalizeEpisodeUrl,
     resolveEffectiveModel,
@@ -575,6 +781,13 @@
     findSavedItemMatch,
     toggleSavedItem,
     getSavedItemSources,
-    filterSavedItems
+    filterSavedItems,
+    getAnkiSettings,
+    saveAnkiSettings,
+    sanitizeAnkiDeckSegment,
+    resolveAnkiBaseDeck,
+    resolveAnkiTargetDeck,
+    markItemsSynced,
+    markItemsUnsynced
   };
 })();

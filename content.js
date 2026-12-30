@@ -61,7 +61,8 @@
     search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>',
     chevron: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
     trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>',
-    restore: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>'
+    restore: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>',
+    rightArrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>'
   };
 
   const Store = globalThis.WatchBuddyStorage;
@@ -99,6 +100,17 @@
     showBibles: [],
     activeBibleId: ''
   };
+  let ankiSettingsState = {
+    ...(Store?.DEFAULT_ANKI_SETTINGS || {
+      url: 'http://127.0.0.1:8765',
+      deckName: '',
+      modelName: 'WatchBuddy',
+      showSentenceOnFront: true,
+      enableTts: true
+    })
+  };
+  let drawerAnkiDecks = [];
+  let isCheckingDrawerAnki = false;
 
   // Phase 2: Subtitle buffer & SPA state
   let lastUrl = location.href;
@@ -139,9 +151,15 @@
   let isVaultOpen = false;
   let isTrashModalOpen = false;
   let isConfirmingClearTrash = false;
+  let isSyncConfirmOpen = false;
+  let pendingSyncItemIds = null; // null = sync all unsynced, array = selected batch
+  let pendingAnkiDeleteItemIds = [];
+  let selectedBatchUnsyncedIds = [];
+  let selectedBatchSyncedIds = [];
   let vaultFilterType = 'all'; // 'all' | 'word' | 'phrase'
   let vaultSourceFilter = ''; // '' = all contexts
   let isVaultSourceMenuOpen = false;
+  let isAnkiSyncing = false;
   let vaultSearchQuery = '';
   const expandedVaultIds = new Set();
 
@@ -313,6 +331,9 @@
         if (isSettingsOpen) {
           refreshSettingsSheet();
         }
+      }
+      if (Store?.KEYS?.ANKI_SETTINGS && changes[Store.KEYS.ANKI_SETTINGS] && isSettingsOpen) {
+        refreshSettingsSheet();
       }
       if (
         (Store?.KEYS?.SAVED_ITEMS && changes[Store.KEYS.SAVED_ITEMS]) ||
@@ -1440,6 +1461,8 @@
     }
     if (isVaultOpen) {
       renderDrawerVault();
+    } else {
+      updateDrawerSyncButton();
     }
     if (isTrashModalOpen) {
       renderTrashModal();
@@ -2523,7 +2546,154 @@
     bibleStatus.textContent = 'Using General Russian mode.';
 
     bibleSection.append(bibleLabelRow, bibleSelect, bibleBtnRow, bibleEditor, bibleStatus);
-    settingsSheet.append(themeSection, apiSection, modelSection, bibleSection);
+
+    // AnkiConnect section (mirrored from popup Settings)
+    const ankiSection = document.createElement('div');
+    ankiSection.className = 'wb-settings-section';
+    const ankiHead = document.createElement('div');
+    ankiHead.className = 'wb-anki-head';
+    const ankiLabel = document.createElement('div');
+    ankiLabel.className = 'wb-settings-label';
+    ankiLabel.textContent = 'AnkiConnect';
+    const ankiStatusPill = document.createElement('span');
+    ankiStatusPill.className = 'wb-anki-status-pill';
+    ankiStatusPill.textContent = 'Not tested';
+    ankiHead.append(ankiLabel, ankiStatusPill);
+
+    const ankiUrlRow = document.createElement('div');
+    ankiUrlRow.className = 'wb-settings-row';
+    const ankiUrlInput = document.createElement('input');
+    ankiUrlInput.type = 'text';
+    ankiUrlInput.className = 'wb-settings-input';
+    ankiUrlInput.placeholder = 'http://127.0.0.1:8765';
+    ankiUrlInput.autocomplete = 'off';
+    ankiUrlInput.spellcheck = false;
+    ankiUrlInput.setAttribute('aria-label', 'AnkiConnect endpoint URL');
+    ankiUrlInput.addEventListener('change', async () => {
+      const url =
+        ankiUrlInput.value.trim().replace(/\/+$/, '') ||
+        Store?.DEFAULT_ANKI_SETTINGS?.url ||
+        'http://127.0.0.1:8765';
+      if (Store?.saveAnkiSettings) {
+        ankiSettingsState = await Store.saveAnkiSettings({ url });
+      }
+    });
+    ankiUrlInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        checkDrawerAnki();
+      }
+    });
+    const ankiTestBtn = document.createElement('button');
+    ankiTestBtn.type = 'button';
+    ankiTestBtn.className = 'wb-settings-btn';
+    ankiTestBtn.textContent = 'Test / Refresh';
+    ankiTestBtn.addEventListener('click', checkDrawerAnki);
+    ankiUrlRow.append(ankiUrlInput, ankiTestBtn);
+
+    const ankiDeckSelect = document.createElement('select');
+    ankiDeckSelect.className = 'wb-settings-select';
+    ankiDeckSelect.setAttribute('aria-label', 'Anki target deck');
+    ankiDeckSelect.appendChild(new Option('Select Anki deck…', ''));
+    ankiDeckSelect.addEventListener('change', async () => {
+      if (Store?.saveAnkiSettings) {
+        ankiSettingsState = await Store.saveAnkiSettings({ deckName: ankiDeckSelect.value });
+        renderDrawerAnkiDeckPreview();
+        if (ankiSettingsState.deckName) {
+          setSettingsStatus(
+            ankiStatusText,
+            `Target deck: ${formatDrawerAnkiDeckPreview(ankiSettingsState)}`,
+            'ok'
+          );
+        } else {
+          setSettingsStatus(ankiStatusText, '');
+        }
+      }
+    });
+
+    const ankiSubdeckInput = document.createElement('input');
+    ankiSubdeckInput.type = 'text';
+    ankiSubdeckInput.className = 'wb-settings-input';
+    ankiSubdeckInput.placeholder = 'Subdeck (optional, e.g. WatchBuddy)';
+    ankiSubdeckInput.autocomplete = 'off';
+    ankiSubdeckInput.spellcheck = false;
+    ankiSubdeckInput.setAttribute('aria-label', 'Anki subdeck name');
+    ankiSubdeckInput.addEventListener('input', renderDrawerAnkiDeckPreview);
+    ankiSubdeckInput.addEventListener('change', async () => {
+      if (Store?.saveAnkiSettings) {
+        const subdeckName = Store.sanitizeAnkiDeckSegment(ankiSubdeckInput.value, '');
+        ankiSettingsState = await Store.saveAnkiSettings({ subdeckName });
+        ankiSubdeckInput.value = ankiSettingsState.subdeckName;
+        renderDrawerAnkiDeckPreview();
+      }
+    });
+
+    const ankiSplitToggle = document.createElement('label');
+    ankiSplitToggle.className = 'wb-anki-toggle';
+    const ankiSplitContext = document.createElement('input');
+    ankiSplitContext.type = 'checkbox';
+    ankiSplitContext.checked = false;
+    ankiSplitContext.addEventListener('change', handleDrawerSplitContextToggle);
+    const ankiSplitText = document.createElement('span');
+    ankiSplitText.textContent = 'Split subdeck by context';
+    ankiSplitToggle.append(ankiSplitContext, ankiSplitText);
+
+    const ankiDeckPreview = document.createElement('div');
+    ankiDeckPreview.className = 'wb-anki-deck-preview';
+    ankiDeckPreview.hidden = true;
+
+    const ankiModelInput = document.createElement('input');
+    ankiModelInput.type = 'text';
+    ankiModelInput.className = 'wb-settings-input';
+    ankiModelInput.placeholder = 'WatchBuddy';
+    ankiModelInput.autocomplete = 'off';
+    ankiModelInput.spellcheck = false;
+    ankiModelInput.setAttribute('aria-label', 'Anki note type');
+    ankiModelInput.addEventListener('change', async () => {
+      const modelName =
+        ankiModelInput.value.trim() || Store?.DEFAULT_ANKI_SETTINGS?.modelName || 'WatchBuddy';
+      if (Store?.saveAnkiSettings) {
+        ankiSettingsState = await Store.saveAnkiSettings({ modelName });
+        ankiModelInput.value = ankiSettingsState.modelName;
+      }
+    });
+
+    const ankiToggle = document.createElement('label');
+    ankiToggle.className = 'wb-anki-toggle';
+    const ankiFrontSentence = document.createElement('input');
+    ankiFrontSentence.type = 'checkbox';
+    ankiFrontSentence.checked = true;
+    ankiFrontSentence.addEventListener('change', handleDrawerFrontSentenceToggle);
+    const ankiToggleText = document.createElement('span');
+    ankiToggleText.textContent = 'Show sentence context on Front';
+    ankiToggle.append(ankiFrontSentence, ankiToggleText);
+
+    const ankiTtsToggle = document.createElement('label');
+    ankiTtsToggle.className = 'wb-anki-toggle';
+    const ankiEnableTts = document.createElement('input');
+    ankiEnableTts.type = 'checkbox';
+    ankiEnableTts.checked = true;
+    ankiEnableTts.addEventListener('change', handleDrawerTtsToggle);
+    const ankiTtsToggleText = document.createElement('span');
+    ankiTtsToggleText.textContent = 'Russian audio playback (Anki TTS)';
+    ankiTtsToggle.append(ankiEnableTts, ankiTtsToggleText);
+
+    const ankiStatusText = document.createElement('div');
+    ankiStatusText.className = 'wb-settings-status';
+
+    ankiSection.append(
+      ankiHead,
+      ankiUrlRow,
+      ankiDeckSelect,
+      ankiSubdeckInput,
+      ankiSplitToggle,
+      ankiDeckPreview,
+      ankiModelInput,
+      ankiToggle,
+      ankiTtsToggle,
+      ankiStatusText
+    );
+    settingsSheet.append(themeSection, apiSection, modelSection, bibleSection, ankiSection);
 
     // v0.2.0: Bookmarks overlay sheet (toggled via header Bookmark icon)
     const vaultView = document.createElement('div');
@@ -2543,13 +2713,25 @@
     vaultCount.className = 'wb-vault-count';
     vaultCount.textContent = '0';
     vaultTitleRow.append(vaultTitle, vaultCount);
+    const vaultHeaderActions = document.createElement('div');
+    vaultHeaderActions.className = 'wb-vault-header-actions';
+
+    const vaultSyncBtn = document.createElement('button');
+    vaultSyncBtn.type = 'button';
+    vaultSyncBtn.className = 'wb-vault-sync-btn';
+    vaultSyncBtn.textContent = 'Sync (0)';
+    vaultSyncBtn.disabled = true;
+    vaultSyncBtn.title = 'Sync new bookmarks to Anki';
+    vaultSyncBtn.addEventListener('click', () => setSyncConfirmOpen(true));
+
     const vaultBackBtn = createIconButton({
       className: 'wb-icon-btn',
       icon: ICONS.close,
       title: 'Back to study view',
       onClick: () => setVaultOpen(false)
     });
-    vaultHeader.append(vaultTitleRow, vaultBackBtn);
+    vaultHeaderActions.append(vaultSyncBtn, vaultBackBtn);
+    vaultHeader.append(vaultTitleRow, vaultHeaderActions);
 
     const vaultControls = document.createElement('div');
     vaultControls.className = 'wb-vault-controls';
@@ -2752,7 +2934,176 @@
     trashFooter.append(trashClearBtn, trashConfirm);
     trashModal.append(trashHeader, trashList, trashFooter);
 
-    vaultView.append(vaultHeader, vaultControls, vaultList, trashBackdrop, trashModal);
+    // Bulk Anki Sync Confirmation pop-up modal inside Bookmarks view
+    const syncBackdrop = document.createElement('div');
+    syncBackdrop.className = 'wb-sync-backdrop';
+    syncBackdrop.hidden = true;
+    syncBackdrop.addEventListener('click', () => setSyncConfirmOpen(false));
+
+    const syncModal = document.createElement('div');
+    syncModal.className = 'wb-sync-modal';
+    syncModal.hidden = true;
+    syncModal.setAttribute('role', 'dialog');
+    syncModal.setAttribute('aria-modal', 'true');
+    syncModal.setAttribute('aria-label', 'Confirm Anki Sync');
+
+    const syncHeader = document.createElement('div');
+    syncHeader.className = 'wb-trash-header';
+    const syncTitle = document.createElement('h3');
+    syncTitle.className = 'wb-trash-title';
+    syncTitle.textContent = 'Sync to Anki';
+    const syncCloseBtn = createIconButton({
+      className: 'wb-icon-btn',
+      icon: ICONS.close,
+      title: 'Close',
+      onClick: () => setSyncConfirmOpen(false)
+    });
+    syncHeader.append(syncTitle, syncCloseBtn);
+
+    const syncBody = document.createElement('div');
+    syncBody.className = 'wb-sync-body';
+    const syncConfirmMsg = document.createElement('p');
+    syncConfirmMsg.className = 'wb-sync-msg';
+    const syncConfirmMeta = document.createElement('p');
+    syncConfirmMeta.className = 'wb-sync-meta';
+    syncBody.append(syncConfirmMsg, syncConfirmMeta);
+
+    const syncFooter = document.createElement('div');
+    syncFooter.className = 'wb-sync-footer';
+    const syncConfirmCancel = document.createElement('button');
+    syncConfirmCancel.type = 'button';
+    syncConfirmCancel.className = 'wb-settings-btn';
+    syncConfirmCancel.textContent = 'Cancel';
+    syncConfirmCancel.addEventListener('click', () => setSyncConfirmOpen(false));
+    const syncConfirmYes = document.createElement('button');
+    syncConfirmYes.type = 'button';
+    syncConfirmYes.className = 'wb-sync-confirm-btn';
+    syncConfirmYes.textContent = 'Sync Now';
+    syncConfirmYes.addEventListener('click', () => {
+      const ids = Array.isArray(pendingSyncItemIds) ? pendingSyncItemIds.slice() : null;
+      setSyncConfirmOpen(false);
+      triggerDrawerAnkiSync('', false, ids);
+    });
+    syncFooter.append(syncConfirmCancel, syncConfirmYes);
+    syncModal.append(syncHeader, syncBody, syncFooter);
+
+    const ankiDeleteBackdrop = document.createElement('div');
+    ankiDeleteBackdrop.className = 'wb-sync-backdrop wb-anki-delete-backdrop';
+    ankiDeleteBackdrop.hidden = true;
+    ankiDeleteBackdrop.addEventListener('click', () => setDrawerAnkiDeleteOpen(null));
+
+    const ankiDeleteModal = document.createElement('div');
+    ankiDeleteModal.className = 'wb-sync-modal wb-anki-delete-modal';
+    ankiDeleteModal.hidden = true;
+    ankiDeleteModal.setAttribute('role', 'dialog');
+    ankiDeleteModal.setAttribute('aria-modal', 'true');
+    ankiDeleteModal.setAttribute('aria-label', 'Confirm Delete from Anki');
+
+    const ankiDeleteHeader = document.createElement('div');
+    ankiDeleteHeader.className = 'wb-trash-header';
+    const ankiDeleteTitle = document.createElement('h3');
+    ankiDeleteTitle.className = 'wb-trash-title';
+    ankiDeleteTitle.textContent = 'Delete from Anki';
+    const ankiDeleteCloseBtn = createIconButton({
+      className: 'wb-icon-btn',
+      icon: ICONS.close,
+      title: 'Close',
+      onClick: () => setDrawerAnkiDeleteOpen(null)
+    });
+    ankiDeleteHeader.append(ankiDeleteTitle, ankiDeleteCloseBtn);
+
+    const ankiDeleteBody = document.createElement('div');
+    ankiDeleteBody.className = 'wb-sync-body';
+    const ankiDeleteMsg = document.createElement('p');
+    ankiDeleteMsg.className = 'wb-sync-msg';
+    const ankiDeleteMeta = document.createElement('p');
+    ankiDeleteMeta.className = 'wb-sync-meta';
+    ankiDeleteMeta.textContent =
+      'This deletes the card and its review history (whether new or learned) from Anki. Your Watch Buddy bookmark will remain saved.';
+    ankiDeleteBody.append(ankiDeleteMsg, ankiDeleteMeta);
+
+    const ankiDeleteFooter = document.createElement('div');
+    ankiDeleteFooter.className = 'wb-sync-footer';
+    const ankiDeleteCancel = document.createElement('button');
+    ankiDeleteCancel.type = 'button';
+    ankiDeleteCancel.className = 'wb-settings-btn';
+    ankiDeleteCancel.textContent = 'Cancel';
+    ankiDeleteCancel.addEventListener('click', () => setDrawerAnkiDeleteOpen(null));
+    const ankiDeleteYes = document.createElement('button');
+    ankiDeleteYes.type = 'button';
+    ankiDeleteYes.className = 'wb-danger-confirm-btn';
+    ankiDeleteYes.textContent = 'Delete from Anki';
+    ankiDeleteYes.addEventListener('click', () => {
+      const ids = pendingAnkiDeleteItemIds.slice();
+      setDrawerAnkiDeleteOpen(null);
+      if (ids.length > 0) triggerDrawerAnkiDelete(ids);
+    });
+    ankiDeleteFooter.append(ankiDeleteCancel, ankiDeleteYes);
+    ankiDeleteModal.append(ankiDeleteHeader, ankiDeleteBody, ankiDeleteFooter);
+
+    const ankiBatchDrawer = document.createElement('div');
+    ankiBatchDrawer.className = 'wb-anki-batch-drawer';
+    ankiBatchDrawer.setAttribute('aria-hidden', 'true');
+    ankiBatchDrawer.setAttribute('aria-label', 'Selected Anki actions');
+
+    const batchDeleteBtn = createIconButton({
+      className: 'wb-batch-btn wb-batch-delete-btn',
+      icon: ICONS.trash,
+      title: 'Delete selected from Anki',
+      onClick: () => {
+        if (selectedBatchSyncedIds.length === 0) return;
+        const selected = savedItemsCache.filter((i) => selectedBatchSyncedIds.includes(i.id));
+        if (selected.length > 0) setDrawerAnkiDeleteOpen(selected);
+      }
+    });
+    batchDeleteBtn.hidden = true;
+
+    const batchSendBtn = createIconButton({
+      className: 'wb-batch-btn wb-batch-send-btn',
+      icon: ICONS.rightArrow,
+      title: 'Send selected to Anki',
+      onClick: () => {
+        if (selectedBatchUnsyncedIds.length === 0) return;
+        setSyncConfirmOpen(true, selectedBatchUnsyncedIds.slice());
+      }
+    });
+    batchSendBtn.hidden = true;
+
+    const batchBrand = document.createElement('div');
+    batchBrand.className = 'wb-batch-brand';
+    const batchWordmarkLight = document.createElement('img');
+    batchWordmarkLight.className = 'wb-batch-wordmark wb-anki-badge-light';
+    batchWordmarkLight.src = chrome.runtime.getURL('assets/anki-wordmark-light.png');
+    batchWordmarkLight.alt = 'Anki';
+    const batchWordmarkDark = document.createElement('img');
+    batchWordmarkDark.className = 'wb-batch-wordmark wb-anki-badge-dark';
+    batchWordmarkDark.src = chrome.runtime.getURL('assets/anki-wordmark-dark.png');
+    batchWordmarkDark.alt = 'Anki';
+    batchBrand.append(batchWordmarkLight, batchWordmarkDark);
+
+    const batchActions = document.createElement('div');
+    batchActions.className = 'wb-batch-actions';
+
+    const batchAnkiLogo = document.createElement('img');
+    batchAnkiLogo.className = 'wb-batch-anki-logo';
+    batchAnkiLogo.src = chrome.runtime.getURL('assets/anki-icon.png');
+    batchAnkiLogo.alt = 'Anki';
+
+    batchActions.append(batchDeleteBtn, batchSendBtn, batchAnkiLogo);
+    ankiBatchDrawer.append(batchBrand, batchActions);
+
+    vaultView.append(
+      vaultHeader,
+      vaultControls,
+      vaultList,
+      ankiBatchDrawer,
+      trashBackdrop,
+      trashModal,
+      syncBackdrop,
+      syncModal,
+      ankiDeleteBackdrop,
+      ankiDeleteModal
+    );
 
     contentWrap.append(body, footer, vaultView, settingsBackdrop, settingsSheet);
 
@@ -2779,6 +3130,7 @@
       settingsSheet,
       vaultView,
       vaultCount,
+      vaultSyncBtn,
       vaultSearchInput,
       vaultSourceWrap,
       vaultSourceBox,
@@ -2798,6 +3150,18 @@
       trashClearBtn,
       trashConfirm,
       trashConfirmMsg,
+      syncBackdrop,
+      syncModal,
+      syncConfirmMsg,
+      syncConfirmMeta,
+      syncConfirmYes,
+      ankiDeleteBackdrop,
+      ankiDeleteModal,
+      ankiDeleteMsg,
+      ankiDeleteYes,
+      ankiBatchDrawer,
+      batchDeleteBtn,
+      batchSendBtn,
       themeButtons,
       apiKeyInput,
       apiKeyStatus,
@@ -2811,6 +3175,17 @@
       bibleNameInput,
       bibleContentInput,
       bibleStatus,
+      ankiStatusPill,
+      ankiUrlInput,
+      ankiTestBtn,
+      ankiDeckSelect,
+      ankiSubdeckInput,
+      ankiSplitContext,
+      ankiDeckPreview,
+      ankiModelInput,
+      ankiFrontSentence,
+      ankiEnableTts,
+      ankiStatusText,
       wrapBtn,
       body,
       footer,
@@ -2851,11 +3226,104 @@
     refs.vaultSourceTrigger.setAttribute('aria-expanded', String(isVaultSourceMenuOpen));
   }
 
+  function setDrawerAnkiDeleteOpen(itemOrItems = null) {
+    const items = Array.isArray(itemOrItems)
+      ? itemOrItems.filter((entry) => entry && entry.id)
+      : itemOrItems && itemOrItems.id
+        ? [itemOrItems]
+        : [];
+    pendingAnkiDeleteItemIds = items.map((entry) => entry.id);
+    const isOpenNow = pendingAnkiDeleteItemIds.length > 0;
+    if (!refs?.ankiDeleteModal || !refs?.ankiDeleteBackdrop) return;
+    if (isOpenNow) {
+      setVaultSourceMenuOpen(false);
+      setTrashModalOpen(false);
+      setSyncConfirmOpen(false);
+      if (refs.ankiDeleteMsg) {
+        if (items.length === 1) {
+          const label = items[0].baseForm || items[0].target || 'this note';
+          refs.ankiDeleteMsg.textContent = `Permanently delete “${label}” from Anki?`;
+        } else {
+          refs.ankiDeleteMsg.textContent = `Permanently delete ${items.length} selected notes from Anki?`;
+        }
+      }
+      if (refs.ankiDeleteYes) {
+        refs.ankiDeleteYes.disabled = isAnkiSyncing;
+      }
+    }
+    refs.ankiDeleteBackdrop.hidden = !isOpenNow;
+    refs.ankiDeleteModal.hidden = !isOpenNow;
+  }
+
+  async function setSyncConfirmOpen(open, itemIds = null) {
+    isSyncConfirmOpen = Boolean(open);
+    pendingSyncItemIds =
+      isSyncConfirmOpen && Array.isArray(itemIds) && itemIds.length > 0
+        ? itemIds.slice()
+        : null;
+    if (!refs?.syncModal || !refs?.syncBackdrop) return;
+    if (isSyncConfirmOpen) {
+      setVaultSourceMenuOpen(false);
+      setTrashModalOpen(false);
+      setDrawerAnkiDeleteOpen(null);
+      if (Store?.getAnkiSettings) {
+        ankiSettingsState = await Store.getAnkiSettings();
+      }
+      const idSet = pendingSyncItemIds ? new Set(pendingSyncItemIds) : null;
+      const unsynced = idSet
+        ? savedItemsCache.filter((i) => idSet.has(i.id) && !i.syncedToAnki)
+        : savedItemsCache.filter((i) => !i.syncedToAnki);
+      const total = unsynced.length;
+      const wordCount = unsynced.filter((i) => i.type === 'word').length;
+      const phraseCount = total - wordCount;
+      const noun = idSet
+        ? total === 1
+          ? 'selected bookmark'
+          : 'selected bookmarks'
+        : total === 1
+          ? 'new bookmark'
+          : 'new bookmarks';
+      const deckName = String(ankiSettingsState?.deckName || '').trim();
+
+      if (refs.syncConfirmMsg) {
+        refs.syncConfirmMsg.textContent =
+          total > 0
+            ? `Sync ${total} ${noun} to Anki?`
+            : 'All bookmarks are already synced.';
+      }
+      if (refs.syncConfirmMeta) {
+        refs.syncConfirmMeta.className = 'wb-sync-meta';
+        if (!deckName) {
+          refs.syncConfirmMeta.textContent =
+            'No target deck selected yet. Pick a deck in Settings -> AnkiConnect first.';
+          refs.syncConfirmMeta.classList.add('wb-warn');
+        } else {
+          const breakdown = [];
+          if (wordCount > 0) breakdown.push(`${wordCount} ${wordCount === 1 ? 'word' : 'words'}`);
+          if (phraseCount > 0) {
+            breakdown.push(`${phraseCount} ${phraseCount === 1 ? 'phrase' : 'phrases'}`);
+          }
+          breakdown.push(
+            `Deck: ${formatDrawerAnkiDeckPreview(ankiSettingsState) || deckName}`
+          );
+          refs.syncConfirmMeta.textContent = breakdown.join(' · ');
+        }
+      }
+      if (refs.syncConfirmYes) {
+        refs.syncConfirmYes.disabled = !deckName || total === 0 || isAnkiSyncing;
+      }
+    }
+    refs.syncBackdrop.hidden = !isSyncConfirmOpen;
+    refs.syncModal.hidden = !isSyncConfirmOpen;
+  }
+
   function setTrashModalOpen(open) {
     isTrashModalOpen = Boolean(open);
     isConfirmingClearTrash = false;
     if (isTrashModalOpen) {
       setVaultSourceMenuOpen(false);
+      setSyncConfirmOpen(false);
+      setDrawerAnkiDeleteOpen(null);
     }
     if (!refs?.trashModal || !refs?.trashBackdrop) return;
     refs.trashBackdrop.hidden = !isTrashModalOpen;
@@ -2909,6 +3377,11 @@
         aiBadge.className = 'wb-vault-ai-badge';
         aiBadge.textContent = 'AI';
         termWrap.appendChild(aiBadge);
+      }
+
+      if (item.syncedToAnki) {
+        const ankiBadge = createDrawerAnkiBadge(item);
+        if (ankiBadge) termWrap.appendChild(ankiBadge);
       }
 
       info.appendChild(termWrap);
@@ -2995,6 +3468,8 @@
     } else {
       setVaultSourceMenuOpen(false);
       setTrashModalOpen(false);
+      setSyncConfirmOpen(false);
+      setDrawerAnkiDeleteOpen(null);
     }
     refs.savedBtn.classList.toggle('wb-active', isVaultOpen);
     refs.savedBtn.setAttribute('aria-pressed', String(isVaultOpen));
@@ -3003,15 +3478,201 @@
     if (isVaultOpen) {
       refreshSavedItemsCache();
       renderDrawerVault();
+      verifyDrawerAnkiSyncedSilently();
     } else if (isOpen) {
       syncAllBookmarkButtons();
       focusInput();
     }
   }
 
+  function createDrawerAnkiBadge(item) {
+    if (!item?.syncedToAnki) return null;
+    const isExists = item.ankiStatus === 'exists';
+    const badge = document.createElement('span');
+    badge.className = isExists ? 'wb-vault-anki-badge wb-anki-exists' : 'wb-vault-anki-badge';
+    badge.title = isExists ? 'Already exists in your Anki deck' : 'Synced to Anki';
+    const altText = isExists ? 'In Anki' : 'Synced to Anki';
+    const lightImg = document.createElement('img');
+    lightImg.className = 'wb-anki-badge-img wb-anki-badge-light';
+    lightImg.src = chrome.runtime.getURL('assets/anki-badge-light.png');
+    lightImg.alt = altText;
+    const darkImg = document.createElement('img');
+    darkImg.className = 'wb-anki-badge-img wb-anki-badge-dark';
+    darkImg.src = chrome.runtime.getURL('assets/anki-badge-dark.png');
+    darkImg.alt = altText;
+    badge.appendChild(lightImg);
+    badge.appendChild(darkImg);
+    return badge;
+  }
+
+  function verifyDrawerAnkiSyncedSilently() {
+    try {
+      if (!chrome?.runtime?.sendMessage) return;
+      chrome.runtime.sendMessage({ type: 'ANKI_VERIFY_SYNCED' }, (res) => {
+        if (chrome.runtime?.lastError || !res?.ok) return;
+        if (res.resetCount > 0 || res.matchedCount > 0) {
+          refreshSavedItemsCache();
+        }
+      });
+    } catch {
+      // Fail silently when offline or Anki is closed.
+    }
+  }
+
+  function updateDrawerSyncButton() {
+    if (!refs?.vaultSyncBtn) return;
+    const unsyncedCount = savedItemsCache.filter((i) => !i.syncedToAnki).length;
+    refs.vaultSyncBtn.textContent = isAnkiSyncing ? 'Syncing…' : `Sync (${unsyncedCount})`;
+    refs.vaultSyncBtn.disabled = isAnkiSyncing || unsyncedCount === 0;
+  }
+
+  function formatAnkiSyncToast(res) {
+    const parts = [];
+    if (res.added > 0) parts.push(`Added ${res.added}`);
+    if (res.skippedDuplicates > 0) parts.push(`${res.skippedDuplicates} already in Anki`);
+    if (res.failed > 0) parts.push(`${res.failed} failed`);
+    return parts.length > 0 ? `Anki: ${parts.join(' · ')}` : 'Anki: Everything is synced.';
+  }
+
+  function updateDrawerBatchBar(filteredItems = []) {
+    if (!refs?.ankiBatchDrawer || !refs?.batchDeleteBtn || !refs?.batchSendBtn) return;
+    const selected = filteredItems.filter((item) => expandedVaultIds.has(item.id));
+    selectedBatchSyncedIds = selected.filter((i) => i.syncedToAnki).map((i) => i.id);
+    selectedBatchUnsyncedIds = selected.filter((i) => !i.syncedToAnki).map((i) => i.id);
+
+    const showBar =
+      selected.length >= 2 &&
+      (selectedBatchSyncedIds.length > 0 || selectedBatchUnsyncedIds.length > 0);
+
+    refs.batchDeleteBtn.hidden = selectedBatchSyncedIds.length === 0;
+    refs.batchDeleteBtn.disabled = isAnkiSyncing;
+    refs.batchDeleteBtn.title = `Delete ${selectedBatchSyncedIds.length} from Anki`;
+    refs.batchDeleteBtn.setAttribute('aria-label', refs.batchDeleteBtn.title);
+
+    refs.batchSendBtn.hidden = selectedBatchUnsyncedIds.length === 0;
+    refs.batchSendBtn.disabled = isAnkiSyncing;
+    refs.batchSendBtn.title = `Send ${selectedBatchUnsyncedIds.length} to Anki`;
+    refs.batchSendBtn.setAttribute('aria-label', refs.batchSendBtn.title);
+
+    refs.ankiBatchDrawer.classList.toggle('wb-batch-open', showBar);
+    refs.ankiBatchDrawer.setAttribute('aria-hidden', String(!showBar));
+    if (refs.vaultList) {
+      refs.vaultList.classList.toggle('wb-has-batch-drawer', showBar);
+    }
+  }
+
+  function triggerDrawerAnkiSync(itemId = '', forceAdd = false, itemIds = null) {
+    if (isAnkiSyncing) return;
+    const batchIds = Array.isArray(itemIds) && itemIds.length > 0 ? itemIds.slice() : null;
+    isAnkiSyncing = true;
+    updateDrawerSyncButton();
+    if (isVaultOpen && (itemId || batchIds)) {
+      renderDrawerVault();
+    }
+
+    try {
+      if (!chrome?.runtime?.sendMessage) {
+        isAnkiSyncing = false;
+        updateDrawerSyncButton();
+        showToast('Extension messaging unavailable.');
+        return;
+      }
+      chrome.runtime.sendMessage(
+        {
+          type: 'ANKI_SYNC_ITEMS',
+          ...(itemId ? { itemId } : {}),
+          ...(batchIds ? { itemIds: batchIds } : {}),
+          ...(forceAdd ? { forceAdd: true } : {})
+        },
+        async (res) => {
+          isAnkiSyncing = false;
+          if (chrome.runtime?.lastError) {
+            updateDrawerSyncButton();
+            if (isVaultOpen) renderDrawerVault();
+            showToast('Could not reach background worker.');
+            return;
+          }
+          if (!res?.ok) {
+            updateDrawerSyncButton();
+            if (isVaultOpen) renderDrawerVault();
+            showToast(res?.error || 'Anki sync failed.');
+            return;
+          }
+          await refreshSavedItemsCache();
+          showToast(formatAnkiSyncToast(res));
+        }
+      );
+    } catch {
+      isAnkiSyncing = false;
+      updateDrawerSyncButton();
+      showToast('Extension messaging unavailable.');
+    }
+  }
+
+  function triggerDrawerAnkiDelete(itemIdOrIds) {
+    const ids = Array.isArray(itemIdOrIds)
+      ? itemIdOrIds.map((id) => String(id || '').trim()).filter(Boolean)
+      : itemIdOrIds
+        ? [String(itemIdOrIds).trim()]
+        : [];
+    if (isAnkiSyncing || ids.length === 0) return;
+    isAnkiSyncing = true;
+    updateDrawerSyncButton();
+    if (isVaultOpen) {
+      renderDrawerVault();
+    }
+
+    try {
+      if (!chrome?.runtime?.sendMessage) {
+        isAnkiSyncing = false;
+        updateDrawerSyncButton();
+        showToast('Extension messaging unavailable.');
+        return;
+      }
+      chrome.runtime.sendMessage(
+        ids.length === 1
+          ? { type: 'ANKI_DELETE_NOTE', itemId: ids[0] }
+          : { type: 'ANKI_DELETE_NOTE', itemIds: ids },
+        async (res) => {
+          isAnkiSyncing = false;
+          if (chrome.runtime?.lastError) {
+            updateDrawerSyncButton();
+            if (isVaultOpen) renderDrawerVault();
+            showToast('Could not reach background worker.');
+            return;
+          }
+          if (!res?.ok) {
+            updateDrawerSyncButton();
+            if (isVaultOpen) renderDrawerVault();
+            showToast(res?.error || 'Could not delete from Anki.');
+            return;
+          }
+          await refreshSavedItemsCache();
+          const deletedCount = Number.isFinite(res.deletedCount)
+            ? res.deletedCount
+            : res.deletedNoteId !== null
+              ? 1
+              : 0;
+          if (deletedCount > 1) {
+            showToast(`Deleted ${deletedCount} notes from Anki.`);
+          } else if (deletedCount === 1) {
+            showToast('Deleted from Anki.');
+          } else {
+            showToast('Removed Anki link (note already gone).');
+          }
+        }
+      );
+    } catch {
+      isAnkiSyncing = false;
+      updateDrawerSyncButton();
+      showToast('Extension messaging unavailable.');
+    }
+  }
+
   function renderDrawerVault() {
     if (!refs?.vaultList || !Store?.filterSavedItems) return;
 
+    updateDrawerSyncButton();
     const total = savedItemsCache.length;
     const sources = Store.getSavedItemSources
       ? Store.getSavedItemSources(savedItemsCache)
@@ -3094,6 +3755,7 @@
     refs.vaultList.replaceChildren();
 
     if (filtered.length === 0) {
+      updateDrawerBatchBar([]);
       const empty = document.createElement('div');
       empty.className = 'wb-vault-empty';
       empty.textContent =
@@ -3103,6 +3765,8 @@
       refs.vaultList.appendChild(empty);
       return;
     }
+
+    updateDrawerBatchBar(filtered);
 
     for (const item of filtered) {
       const isExpanded = expandedVaultIds.has(item.id);
@@ -3144,6 +3808,11 @@
         aiBadge.className = 'wb-vault-ai-badge';
         aiBadge.textContent = 'AI';
         termWrap.appendChild(aiBadge);
+      }
+
+      if (item.syncedToAnki) {
+        const ankiBadge = createDrawerAnkiBadge(item);
+        if (ankiBadge) termWrap.appendChild(ankiBadge);
       }
 
       const chevron = document.createElement('span');
@@ -3254,6 +3923,48 @@
       savedDate.className = 'wb-vault-date';
       savedDate.textContent = formatSavedDate(item.savedAt);
 
+      const detailActions = document.createElement('div');
+      detailActions.className = 'wb-vault-detail-actions';
+
+      if (!item.syncedToAnki) {
+        const sendAnkiBtn = document.createElement('button');
+        sendAnkiBtn.type = 'button';
+        sendAnkiBtn.className = 'wb-vault-send-anki-btn';
+        sendAnkiBtn.textContent = isAnkiSyncing ? 'Sending…' : 'Send to Anki';
+        sendAnkiBtn.disabled = isAnkiSyncing;
+        sendAnkiBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          triggerDrawerAnkiSync(item.id, false);
+        });
+        detailActions.appendChild(sendAnkiBtn);
+      } else if (item.ankiStatus === 'exists') {
+        const addAnywayBtn = document.createElement('button');
+        addAnywayBtn.type = 'button';
+        addAnywayBtn.className = 'wb-vault-send-anki-btn wb-anki-force-btn';
+        addAnywayBtn.textContent = isAnkiSyncing ? 'Adding…' : 'Add anyway';
+        addAnywayBtn.title = 'Create a separate WatchBuddy note even though a match exists in Anki';
+        addAnywayBtn.disabled = isAnkiSyncing;
+        addAnywayBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          triggerDrawerAnkiSync(item.id, true);
+        });
+        detailActions.appendChild(addAnywayBtn);
+      }
+
+      if (item.syncedToAnki) {
+        const deleteAnkiBtn = document.createElement('button');
+        deleteAnkiBtn.type = 'button';
+        deleteAnkiBtn.className = 'wb-vault-delete-anki-btn';
+        deleteAnkiBtn.textContent = 'Delete from Anki';
+        deleteAnkiBtn.title = 'Delete this note and its cards from Anki';
+        deleteAnkiBtn.disabled = isAnkiSyncing;
+        deleteAnkiBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          setDrawerAnkiDeleteOpen(item);
+        });
+        detailActions.appendChild(deleteAnkiBtn);
+      }
+
       const deleteBtn = createIconButton({
         className: 'wb-vault-delete-btn',
         icon: ICONS.trash,
@@ -3267,7 +3978,8 @@
         }
       });
 
-      detailFooter.append(savedDate, deleteBtn);
+      detailActions.appendChild(deleteBtn);
+      detailFooter.append(savedDate, detailActions);
       details.appendChild(detailFooter);
 
       card.append(summary, details);
@@ -3337,9 +4049,254 @@
     refs.bibleNameInput.focus({ preventScroll: true });
   }
 
+  function setDrawerAnkiPill(text, kind = '') {
+    if (!refs?.ankiStatusPill) return;
+    refs.ankiStatusPill.textContent = text;
+    refs.ankiStatusPill.className = 'wb-anki-status-pill';
+    if (kind === 'ok') refs.ankiStatusPill.classList.add('wb-ok');
+    if (kind === 'error') refs.ankiStatusPill.classList.add('wb-error');
+  }
+
+  function formatDrawerAnkiDeckPreview(settingsObj) {
+    if (!Store?.resolveAnkiBaseDeck) return String(settingsObj?.deckName || '').trim();
+    const baseDeck = Store.resolveAnkiBaseDeck(settingsObj);
+    if (!baseDeck) return '';
+    return settingsObj?.splitSubdeckByContext ? `${baseDeck}::<Context>` : baseDeck;
+  }
+
+  function renderDrawerAnkiDeckPreview() {
+    if (!refs?.ankiDeckPreview) return;
+    const draft = {
+      ...ankiSettingsState,
+      subdeckName:
+        refs.ankiSubdeckInput && shadow?.activeElement === refs.ankiSubdeckInput && Store?.sanitizeAnkiDeckSegment
+          ? Store.sanitizeAnkiDeckSegment(refs.ankiSubdeckInput.value, '')
+          : ankiSettingsState.subdeckName
+    };
+    const preview = formatDrawerAnkiDeckPreview(draft);
+    refs.ankiDeckPreview.hidden = !preview;
+    refs.ankiDeckPreview.textContent = preview ? `Syncing to: ${preview}` : '';
+  }
+
+  function applyDrawerEnsureModelStatus(res) {
+    if (res?.ok) {
+      if (res.backfilled > 0) {
+        setSettingsStatus(
+          refs?.ankiStatusText,
+          `Template updated (${res.backfilled} card${res.backfilled === 1 ? '' : 's'} updated for TTS).`,
+          'ok'
+        );
+      } else {
+        setSettingsStatus(refs?.ankiStatusText, 'Template updated.', 'ok');
+      }
+      return;
+    }
+    const errMsg = String(res?.error || '').trim();
+    if (errMsg && !/not reachable|timed out/i.test(errMsg)) {
+      setSettingsStatus(refs?.ankiStatusText, errMsg, 'error');
+      return;
+    }
+    setSettingsStatus(refs?.ankiStatusText, 'Saved (updates on next sync).', '');
+  }
+
+  async function handleDrawerFrontSentenceToggle() {
+    if (!Store?.saveAnkiSettings || !refs?.ankiFrontSentence) return;
+    ankiSettingsState = await Store.saveAnkiSettings({
+      showSentenceOnFront: Boolean(refs.ankiFrontSentence.checked)
+    });
+    try {
+      chrome.runtime?.sendMessage?.({ type: 'ANKI_ENSURE_MODEL' }, (res) => {
+        if (chrome.runtime?.lastError) {
+          setSettingsStatus(refs?.ankiStatusText, 'Saved (updates on next sync).', '');
+          return;
+        }
+        applyDrawerEnsureModelStatus(res);
+      });
+    } catch {
+      setSettingsStatus(refs?.ankiStatusText, 'Saved (updates on next sync).', '');
+    }
+  }
+
+  async function handleDrawerTtsToggle() {
+    if (!Store?.saveAnkiSettings || !refs?.ankiEnableTts) return;
+    ankiSettingsState = await Store.saveAnkiSettings({
+      enableTts: Boolean(refs.ankiEnableTts.checked)
+    });
+    try {
+      chrome.runtime?.sendMessage?.({ type: 'ANKI_ENSURE_MODEL' }, (res) => {
+        if (chrome.runtime?.lastError) {
+          setSettingsStatus(refs?.ankiStatusText, 'Saved (updates on next sync).', '');
+          return;
+        }
+        applyDrawerEnsureModelStatus(res);
+      });
+    } catch {
+      setSettingsStatus(refs?.ankiStatusText, 'Saved (updates on next sync).', '');
+    }
+  }
+
+  async function handleDrawerSplitContextToggle() {
+    if (!Store?.saveAnkiSettings || !refs?.ankiSplitContext) return;
+    ankiSettingsState = await Store.saveAnkiSettings({
+      splitSubdeckByContext: Boolean(refs.ankiSplitContext.checked)
+    });
+    renderDrawerAnkiDeckPreview();
+    if (!ankiSettingsState.deckName) {
+      setSettingsStatus(refs?.ankiStatusText, 'Saved. Pick a parent deck to apply subdeck split.', '');
+      return;
+    }
+    setSettingsStatus(refs?.ankiStatusText, 'Reorganizing Anki subdecks…', '');
+    try {
+      chrome.runtime?.sendMessage?.({ type: 'ANKI_REORGANIZE_DECKS' }, (res) => {
+        if (chrome.runtime?.lastError || !res?.ok) {
+          setSettingsStatus(
+            refs?.ankiStatusText,
+            'Saved (open Anki to reorganize existing cards).',
+            ''
+          );
+          return;
+        }
+        const n = res.movedCards || 0;
+        const cardWord = n === 1 ? 'card' : 'cards';
+        if (res.mode === 'split') {
+          setSettingsStatus(
+            refs?.ankiStatusText,
+            n > 0
+              ? `Moved ${n} ${cardWord} into context subdecks.`
+              : 'Context subdecks enabled (no existing WatchBuddy cards to move).',
+            'ok'
+          );
+        } else {
+          const cleaned =
+            res.removedEmptyDecks > 0
+              ? ` · removed ${res.removedEmptyDecks} empty subdeck${res.removedEmptyDecks === 1 ? '' : 's'}`
+              : '';
+          setSettingsStatus(
+            refs?.ankiStatusText,
+            n > 0
+              ? `Merged ${n} ${cardWord} into ${res.baseDeck}${cleaned}.`
+              : `Merged into ${res.baseDeck}${cleaned}.`,
+            'ok'
+          );
+        }
+      });
+    } catch {
+      setSettingsStatus(refs?.ankiStatusText, 'Saved (open Anki to reorganize existing cards).', '');
+    }
+  }
+
+  function renderSettingsAnkiUI() {
+    if (!refs?.ankiUrlInput) return;
+    const defaults = Store?.DEFAULT_ANKI_SETTINGS || {
+      url: 'http://127.0.0.1:8765',
+      deckName: '',
+      subdeckName: 'WatchBuddy',
+      splitSubdeckByContext: false,
+      modelName: 'WatchBuddy',
+      showSentenceOnFront: true,
+      enableTts: true
+    };
+    if (shadow?.activeElement !== refs.ankiUrlInput) {
+      refs.ankiUrlInput.value = ankiSettingsState.url || defaults.url;
+    }
+    if (refs.ankiSubdeckInput && shadow?.activeElement !== refs.ankiSubdeckInput) {
+      refs.ankiSubdeckInput.value =
+        typeof ankiSettingsState.subdeckName === 'string'
+          ? ankiSettingsState.subdeckName
+          : defaults.subdeckName;
+    }
+    if (refs.ankiSplitContext) {
+      refs.ankiSplitContext.checked = Boolean(ankiSettingsState.splitSubdeckByContext);
+    }
+    if (refs.ankiModelInput && shadow?.activeElement !== refs.ankiModelInput) {
+      refs.ankiModelInput.value = ankiSettingsState.modelName || defaults.modelName;
+    }
+    if (refs.ankiFrontSentence) {
+      refs.ankiFrontSentence.checked = Boolean(ankiSettingsState.showSentenceOnFront);
+    }
+    if (refs.ankiEnableTts) {
+      refs.ankiEnableTts.checked = ankiSettingsState.enableTts !== false;
+    }
+    if (refs.ankiDeckSelect) {
+      const savedDeck = ankiSettingsState.deckName || '';
+      const deckList = drawerAnkiDecks.slice();
+      if (savedDeck && !deckList.includes(savedDeck)) {
+        deckList.unshift(savedDeck);
+      }
+      refs.ankiDeckSelect.replaceChildren();
+      refs.ankiDeckSelect.appendChild(new Option('Select Anki deck…', ''));
+      for (const name of deckList) {
+        refs.ankiDeckSelect.appendChild(new Option(name, name));
+      }
+      refs.ankiDeckSelect.value = savedDeck;
+    }
+    renderDrawerAnkiDeckPreview();
+  }
+
+  async function checkDrawerAnki() {
+    if (isCheckingDrawerAnki || !refs) return;
+    isCheckingDrawerAnki = true;
+    if (refs.ankiTestBtn) refs.ankiTestBtn.disabled = true;
+    setDrawerAnkiPill('Checking…');
+    setSettingsStatus(refs.ankiStatusText, '');
+
+    const defaults = Store?.DEFAULT_ANKI_SETTINGS || { url: 'http://127.0.0.1:8765' };
+    const typedUrl = (refs.ankiUrlInput?.value || '').trim().replace(/\/+$/, '') || defaults.url;
+    if (Store?.saveAnkiSettings) {
+      ankiSettingsState = await Store.saveAnkiSettings({ url: typedUrl });
+    }
+
+    try {
+      if (!chrome?.runtime?.sendMessage) {
+        isCheckingDrawerAnki = false;
+        if (refs.ankiTestBtn) refs.ankiTestBtn.disabled = false;
+        setDrawerAnkiPill('Unavailable', 'error');
+        setSettingsStatus(refs.ankiStatusText, 'Extension messaging unavailable.', 'error');
+        return;
+      }
+      chrome.runtime.sendMessage({ type: 'ANKI_CHECK', url: typedUrl }, (res) => {
+        isCheckingDrawerAnki = false;
+        if (refs?.ankiTestBtn) refs.ankiTestBtn.disabled = false;
+        if (chrome.runtime?.lastError || !res?.ok) {
+          setDrawerAnkiPill('Anki not reachable', 'error');
+          setSettingsStatus(
+            refs?.ankiStatusText,
+            res?.error || chrome.runtime?.lastError?.message || 'Could not reach AnkiConnect.',
+            'error'
+          );
+          return;
+        }
+        drawerAnkiDecks = Array.isArray(res.decks) ? res.decks : [];
+        setDrawerAnkiPill(`Connected · v${res.version}`, 'ok');
+        renderSettingsAnkiUI();
+        const modelName = ankiSettingsState.modelName || 'WatchBuddy';
+        const hasModel = Array.isArray(res.models) && res.models.includes(modelName);
+        setSettingsStatus(
+          refs?.ankiStatusText,
+          drawerAnkiDecks.length === 0
+            ? 'Connected, no decks found in Anki.'
+            : hasModel
+              ? `${drawerAnkiDecks.length} deck(s) loaded · "${modelName}" note type ready.`
+              : `${drawerAnkiDecks.length} deck(s) loaded · "${modelName}" will be created on first sync.`,
+          'ok'
+        );
+      });
+    } catch {
+      isCheckingDrawerAnki = false;
+      if (refs?.ankiTestBtn) refs.ankiTestBtn.disabled = false;
+      setDrawerAnkiPill('Anki not reachable', 'error');
+      setSettingsStatus(refs?.ankiStatusText, 'Could not reach AnkiConnect.', 'error');
+    }
+  }
+
   async function refreshSettingsSheet() {
     if (!Store || !refs) return;
-    settingsState = await Store.getSettings();
+    const [nextSettings, nextAnki] = await Promise.all([
+      Store.getSettings(),
+      Store.getAnkiSettings ? Store.getAnkiSettings() : Promise.resolve(ankiSettingsState)
+    ]);
+    settingsState = nextSettings;
+    ankiSettingsState = nextAnki;
     applyTheme(settingsState.theme, false);
     if (shadow?.activeElement !== refs.apiKeyInput) {
       refs.apiKeyInput.value = settingsState.apiKey;
@@ -3353,6 +4310,7 @@
     }
     renderSettingsModelUI();
     renderSettingsBibleUI();
+    renderSettingsAnkiUI();
     applyBadgeName(
       resolveActiveBibleFromStorage(settingsState.showBibles, settingsState.activeBibleId)
     );
@@ -4119,6 +5077,14 @@
       }
       if (isSettingsOpen) {
         setSettingsOpen(false);
+        return;
+      }
+      if (pendingAnkiDeleteItemIds.length > 0) {
+        setDrawerAnkiDeleteOpen(null);
+        return;
+      }
+      if (isSyncConfirmOpen) {
+        setSyncConfirmOpen(false);
         return;
       }
       if (isTrashModalOpen) {
