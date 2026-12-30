@@ -420,11 +420,20 @@
   // Universal Saved Words & Phrases Vault (Anki-ready for v0.2.1)
   // ---------------------------------------------------------------------------
   function stripStressMarks(str) {
-    return String(str || '').replace(/[\u0301\u0300]/g, '');
+    return String(str || '').replace(/[\u0301\u0300\u0341]/g, '');
   }
 
   function normalizeMatchText(str) {
     return stripStressMarks(str).trim().replace(/\s+/g, ' ').toLowerCase();
+  }
+
+  function normalizeWordMatchKey(str) {
+    return stripStressMarks(str)
+      .replace(/^[\s"'«»„“()\[\].,!?;:—–\-…]+|[\s"'«»„“()\[\].,!?;:—–\-…]+$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase()
+      .replace(/ё/g, 'е');
   }
 
   function makeSavedItemId() {
@@ -443,6 +452,7 @@
       aiNote: String(raw?.aiNote || '').trim(),
       sentence: String(raw?.sentence || '').trim(),
       sentenceTranslation: String(raw?.sentenceTranslation || '').trim(),
+      phraseTranslation: String(raw?.phraseTranslation || '').trim(),
       source: String(raw?.source || '').trim() || 'General Russian',
       timestamp: String(raw?.timestamp || '').trim(),
       savedAt: Number.isFinite(raw?.savedAt) ? raw.savedAt : Date.now(),
@@ -707,6 +717,42 @@
     return { saved: true, item: sanitized, duplicate: false };
   }
 
+  async function enrichUnsyncedSavedItem({ focusSpan, lemma = '', aiNote, sentence = '' } = {}) {
+    const cleanNote = String(aiNote || '').trim();
+    if (!cleanNote) return { updated: false, item: null };
+
+    const keys = new Set();
+    const focusKey = normalizeWordMatchKey(focusSpan);
+    const lemmaKey = normalizeWordMatchKey(lemma);
+    if (focusKey) keys.add(focusKey);
+    if (lemmaKey) keys.add(lemmaKey);
+    if (keys.size === 0) return { updated: false, item: null };
+
+    const items = await getSavedItems();
+    const matches = items.filter((item) => {
+      if (!item || item.syncedToAnki) return false;
+      const targetKey = normalizeWordMatchKey(item.target);
+      const baseKey = normalizeWordMatchKey(item.baseForm);
+      return (targetKey && keys.has(targetKey)) || (baseKey && keys.has(baseKey));
+    });
+    if (matches.length === 0) return { updated: false, item: null };
+
+    const cleanSentence = normalizeMatchText(sentence);
+    const chosen =
+      (cleanSentence &&
+        matches.find((item) => normalizeMatchText(item.sentence) === cleanSentence)) ||
+      matches[0];
+
+    if (String(chosen.aiNote || '').trim() === cleanNote) {
+      return { updated: false, item: chosen };
+    }
+
+    const updatedItem = { ...chosen, aiNote: cleanNote };
+    const nextItems = items.map((item) => (item.id === chosen.id ? updatedItem : item));
+    await storageSet({ [KEYS.SAVED_ITEMS]: nextItems });
+    return { updated: true, item: updatedItem };
+  }
+
   function sanitizeDeletedItem(raw) {
     return {
       ...sanitizeSavedItem(raw),
@@ -752,6 +798,39 @@
       await storageSet({ [KEYS.SAVED_ITEMS]: nextItems });
     }
     return true;
+  }
+
+  async function removeSavedItems(ids, { moveToTrash = true } = {}) {
+    const idSet = new Set(
+      (Array.isArray(ids) ? ids : [])
+        .map((id) => String(id || '').trim())
+        .filter(Boolean)
+    );
+    if (idSet.size === 0) return { removedCount: 0 };
+
+    const items = await getSavedItems();
+    const removed = items.filter((item) => idSet.has(item.id));
+    if (removed.length === 0) {
+      return { removedCount: 0 };
+    }
+
+    const nextItems = items.filter((item) => !idSet.has(item.id));
+    if (moveToTrash) {
+      const deleted = await getDeletedItems();
+      const now = Date.now();
+      const trashed = removed.map((item) => ({ ...item, deletedAt: now }));
+      const nextDeleted = [
+        ...trashed,
+        ...deleted.filter((item) => !idSet.has(item.id))
+      ].slice(0, MAX_TRASH_ITEMS);
+      await storageSet({
+        [KEYS.SAVED_ITEMS]: nextItems,
+        [KEYS.TRASH_ITEMS]: nextDeleted
+      });
+    } else {
+      await storageSet({ [KEYS.SAVED_ITEMS]: nextItems });
+    }
+    return { removedCount: removed.length };
   }
 
   async function restoreDeletedItem(id) {
@@ -838,6 +917,7 @@
         item.definition,
         item.sentence,
         item.sentenceTranslation,
+        item.phraseTranslation,
         item.aiNote,
         item.source,
         item.pos,
@@ -866,9 +946,12 @@
     saveEpisodeSession,
     clearEpisodeSession,
     stripStressMarks,
+    normalizeWordMatchKey,
     getSavedItems,
     saveItem,
+    enrichUnsyncedSavedItem,
     removeSavedItem,
+    removeSavedItems,
     getDeletedItems,
     restoreDeletedItem,
     permanentlyDeleteItem,

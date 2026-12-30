@@ -579,18 +579,94 @@
   overflow: hidden;
 }
 
-/* Scrollable body / chat area */
-.wb-body {
-  flex: 1 1 auto;
-  overflow-y: auto;
-  overflow-x: hidden;
-  scrollbar-gutter: stable;
-  padding: 16px 14px 20px;
+/* Container query wrapper for height-aware split vs unified scroll layout */
+.wb-body-container {
+  flex: 1 1 0;
+  min-height: 0;
+  container-type: size;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  overflow: hidden;
+}
+
+/* Scrollable body / split subtitle + chat area */
+.wb-body {
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   overscroll-behavior: contain;
   transition: opacity 220ms ease 80ms;
+}
+
+.wb-subtitle-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wb-chat-zone {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Tall mode (4K & 1080p fullscreen): pin subtitle zone above independent chat scroll */
+@container (min-height: 620px) {
+  .wb-body {
+    overflow: hidden;
+    padding: 0;
+    gap: 0;
+    scrollbar-gutter: auto;
+  }
+
+  .wb-subtitle-zone {
+    flex: 0 0 auto;
+    max-height: 45%;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    padding: 14px 14px 12px;
+    border-bottom: 1px solid var(--border);
+    box-shadow: 0 6px 14px -10px rgba(0, 0, 0, 0.28);
+  }
+
+  .wb-chat-zone {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    padding: 12px 14px 20px;
+  }
+}
+
+/* Compact mode (small windowed players): single unified vertical scroll */
+@container (max-height: 619px) {
+  .wb-body {
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-gutter: stable;
+    padding: 14px 14px 20px;
+    gap: 14px;
+  }
+
+  .wb-subtitle-zone {
+    flex: 0 0 auto;
+    max-height: none;
+    overflow: visible;
+    padding: 0;
+    border-bottom: 0;
+    box-shadow: none;
+  }
+
+  .wb-chat-zone {
+    flex: 1 0 auto;
+    min-height: auto;
+    overflow: visible;
+    padding: 0;
+  }
 }
 
 .wb-root.wb-intro-condensed .wb-body {
@@ -602,20 +678,35 @@
   transition: none;
 }
 
-.wb-body::-webkit-scrollbar {
+.wb-body::-webkit-scrollbar,
+.wb-chat-zone::-webkit-scrollbar {
   width: 6px;
 }
 
-.wb-body::-webkit-scrollbar-track {
+.wb-subtitle-zone::-webkit-scrollbar,
+.wb-dict-card::-webkit-scrollbar {
+  width: 5px;
+}
+
+.wb-body::-webkit-scrollbar-track,
+.wb-chat-zone::-webkit-scrollbar-track,
+.wb-subtitle-zone::-webkit-scrollbar-track,
+.wb-dict-card::-webkit-scrollbar-track {
   background: transparent;
 }
 
-.wb-body::-webkit-scrollbar-thumb {
+.wb-body::-webkit-scrollbar-thumb,
+.wb-chat-zone::-webkit-scrollbar-thumb,
+.wb-subtitle-zone::-webkit-scrollbar-thumb,
+.wb-dict-card::-webkit-scrollbar-thumb {
   background: var(--scrollbar-thumb);
   border-radius: 999px;
 }
 
-.wb-body::-webkit-scrollbar-thumb:hover {
+.wb-body::-webkit-scrollbar-thumb:hover,
+.wb-chat-zone::-webkit-scrollbar-thumb:hover,
+.wb-subtitle-zone::-webkit-scrollbar-thumb:hover,
+.wb-dict-card::-webkit-scrollbar-thumb:hover {
   background: var(--scrollbar-thumb-hover);
 }
 
@@ -693,6 +784,10 @@
 .wb-dict-card {
   margin-top: 2px;
   padding: 10px 12px;
+  max-height: 150px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
   border: 1px solid var(--border);
   border-left: 3px solid var(--accent);
   border-radius: 9px;
@@ -1912,6 +2007,193 @@
   display: none;
 }
 
+.wb-select-wrap {
+  position: relative;
+  width: 100%;
+  height: 32px;
+  flex-shrink: 0;
+}
+
+.wb-select-box {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 15;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  overflow: hidden;
+  transition:
+    border-color 140ms ease,
+    box-shadow 180ms ease,
+    background-color 160ms ease;
+}
+
+.wb-select-box:hover {
+  border-color: var(--accent);
+}
+
+.wb-select-box.wb-open {
+  z-index: 30;
+  border-color: var(--accent);
+  background: var(--bg-logo);
+  box-shadow: 0 0 0 1px var(--accent), 0 12px 26px rgba(0, 0, 0, 0.28);
+}
+
+.wb-select-trigger {
+  appearance: none;
+  width: 100%;
+  height: 30px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: left;
+  padding: 0 9px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.wb-select-trigger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.wb-select-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wb-select-label.wb-placeholder {
+  color: var(--text-secondary);
+}
+
+.wb-select-chevron {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  transition: transform 180ms ease, color 140ms ease;
+}
+
+.wb-select-chevron svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+}
+
+.wb-select-box.wb-open .wb-select-chevron {
+  transform: rotate(180deg);
+  color: var(--accent);
+}
+
+.wb-select-list {
+  max-height: 0;
+  padding: 0 3px;
+  opacity: 0;
+  overflow: hidden;
+  border-top: 1px solid transparent;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overscroll-behavior: contain;
+  transition:
+    max-height 200ms cubic-bezier(0.4, 0, 0.2, 1),
+    padding 200ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 120ms ease,
+    border-top-color 140ms ease;
+}
+
+.wb-select-box.wb-open .wb-select-list {
+  max-height: 132px;
+  padding: 3px;
+  opacity: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  border-top-color: var(--border);
+  transition:
+    max-height 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease,
+    border-top-color 140ms ease;
+}
+
+.wb-select-list::-webkit-scrollbar {
+  width: 5px;
+}
+
+.wb-select-list::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.wb-select-list::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 4px 0;
+}
+
+.wb-select-list::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 999px;
+}
+
+.wb-select-list::-webkit-scrollbar-thumb:hover {
+  background: var(--accent);
+}
+
+.wb-select-option {
+  flex-shrink: 0;
+  appearance: none;
+  width: 100%;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.wb-select-option:hover {
+  background: var(--bg-hover);
+}
+
+.wb-select-option.wb-selected {
+  background: var(--token-highlight-bg);
+  color: var(--token-highlight-text);
+}
+
+.wb-select-option.wb-selected .wb-context-item-dot {
+  background: var(--accent);
+}
+
+.wb-select-option-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .wb-settings-input,
 .wb-settings-select,
 .wb-settings-textarea {
@@ -1991,6 +2273,126 @@
   border-color: #EF4444;
   background: rgba(239, 68, 68, 0.12);
   color: #EF4444;
+}
+
+.wb-bible-delete-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  flex-shrink: 0;
+}
+
+.wb-bible-delete-wrap > .wb-settings-btn-danger {
+  box-sizing: border-box;
+  width: 68px;
+  position: relative;
+  z-index: 2;
+  text-align: center;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease,
+    border-radius 120ms ease;
+}
+
+.wb-bible-delete-wrap.wb-delete-confirm-open > .wb-settings-btn-danger {
+  border: 2px solid #EF4444;
+  border-bottom: 0;
+  border-radius: 7px 7px 0 0;
+  background: var(--bg-logo);
+  color: #EF4444;
+  padding: 5px 8px 7px;
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+
+.wb-bible-delete-wrap.wb-delete-confirm-open > .wb-settings-btn-danger:hover:not(:disabled) {
+  background: var(--bg-logo);
+  border-color: #EF4444;
+  color: #EF4444;
+}
+
+.wb-bible-delete-confirm {
+  position: absolute;
+  top: calc(100% - 2px);
+  left: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  width: 68px;
+  max-height: 0;
+  opacity: 0;
+  pointer-events: none;
+  overflow: hidden;
+  padding: 0 5px;
+  border-radius: 0 9px 9px 9px;
+  background: var(--bg-logo);
+  border: 2px solid #EF4444;
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.26);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  transition:
+    width 160ms cubic-bezier(0.22, 1, 0.36, 1) 0ms,
+    max-height 150ms cubic-bezier(0.22, 1, 0.36, 1) 110ms,
+    padding-top 150ms cubic-bezier(0.22, 1, 0.36, 1) 110ms,
+    padding-bottom 150ms cubic-bezier(0.22, 1, 0.36, 1) 110ms,
+    opacity 90ms ease 180ms;
+}
+
+.wb-bible-delete-wrap.wb-delete-confirm-open .wb-bible-delete-confirm {
+  width: 140px;
+  max-height: 44px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  opacity: 1;
+  pointer-events: auto;
+  transition:
+    max-height 200ms cubic-bezier(0.22, 1, 0.36, 1) 0ms,
+    padding-top 200ms cubic-bezier(0.22, 1, 0.36, 1) 0ms,
+    padding-bottom 200ms cubic-bezier(0.22, 1, 0.36, 1) 0ms,
+    width 200ms cubic-bezier(0.22, 1, 0.36, 1) 180ms,
+    opacity 100ms ease 0ms;
+}
+
+.wb-bible-delete-cancel,
+.wb-bible-delete-yes {
+  appearance: none;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  border-radius: 6px;
+  padding: 5px 0;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease;
+}
+
+.wb-bible-delete-cancel {
+  width: 56px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-primary);
+}
+
+.wb-bible-delete-cancel:hover {
+  border-color: var(--accent);
+}
+
+.wb-bible-delete-yes {
+  width: 60px;
+  border: 1px solid #EF4444;
+  background: #EF4444;
+  color: #FFFFFF;
+}
+
+.wb-bible-delete-yes:hover {
+  background: #DC2626;
+  border-color: #DC2626;
 }
 
 .wb-settings-editor {
@@ -2108,8 +2510,16 @@
   min-width: 0;
 }
 
-.wb-line-bookmark {
+.wb-line-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
   margin-top: 2px;
+}
+
+.wb-line-bookmark {
+  margin-top: 0;
   width: 24px;
   height: 24px;
 }
@@ -2117,6 +2527,61 @@
 .wb-line-bookmark svg {
   width: 14px;
   height: 14px;
+}
+
+.wb-line-collapse-btn {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.wb-line-collapse-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.wb-line-collapse-btn svg {
+  width: 14px;
+  height: 14px;
+  transform: rotate(180deg);
+  transition: transform 160ms ease;
+}
+
+/* Collapsed Subtitle Card: compact single-line summary */
+.wb-line-card.wb-collapsed {
+  padding: 10px 12px;
+  gap: 0;
+}
+
+.wb-line-card.wb-collapsed .wb-en-line,
+.wb-line-card.wb-collapsed .wb-dict-card,
+.wb-line-card.wb-collapsed .wb-card-meta,
+.wb-line-card.wb-collapsed .wb-manual-box,
+.wb-line-card.wb-collapsed .wb-buffer-panel {
+  display: none !important;
+}
+
+.wb-line-card.wb-collapsed .wb-line-head {
+  align-items: center;
+}
+
+.wb-line-card.wb-collapsed .wb-line-head-actions {
+  margin-top: 0;
+}
+
+.wb-line-card.wb-collapsed .wb-ru-line {
+  font-size: 14px;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.wb-line-card.wb-collapsed .wb-line-collapse-btn svg {
+  transform: rotate(0deg);
 }
 
 .wb-dict-actions {
@@ -2804,8 +3269,45 @@
   display: none;
 }
 
-.wb-vault-trash-btn {
+.wb-vault-filter-right {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.wb-vault-bin-btn {
+  appearance: none;
+  flex-shrink: 0;
+  border: 1px solid rgba(239, 68, 68, 0.38);
+  border-radius: 999px;
+  height: 24px;
+  padding: 0 9px;
+  background: rgba(239, 68, 68, 0.08);
+  color: #EF4444;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.wb-vault-bin-btn[hidden] {
+  display: none;
+}
+
+.wb-vault-bin-btn:hover {
+  border-color: #EF4444;
+  background: rgba(239, 68, 68, 0.16);
+}
+
+.wb-vault-trash-btn {
   flex-shrink: 0;
   appearance: none;
   border: 1px solid var(--border);
@@ -3211,6 +3713,21 @@
   cursor: wait;
 }
 
+.wb-vault-delete-anki-btn.wb-anki-delete-active,
+.wb-vault-delete-anki-btn.wb-anki-delete-active:hover:not(:disabled) {
+  border: 2px solid #EF4444;
+  border-top: 0;
+  border-radius: 0 0 7px 7px;
+  padding: 4px 7px 2px;
+  background: #17171C;
+  color: #EF4444;
+}
+
+.wb-root[data-theme="paper"] .wb-vault-delete-anki-btn.wb-anki-delete-active,
+.wb-root[data-theme="paper"] .wb-vault-delete-anki-btn.wb-anki-delete-active:hover:not(:disabled) {
+  background: #E2DCD1;
+}
+
 .wb-vault-send-anki-btn {
   appearance: none;
   border: 1px solid var(--accent);
@@ -3361,6 +3878,16 @@
   background: rgba(28, 25, 23, 0.26);
 }
 
+.wb-anki-delete-backdrop,
+.wb-root[data-theme="paper"] .wb-anki-delete-backdrop,
+.wb-sync-backdrop.wb-sync-backdrop-transparent,
+.wb-root[data-theme="paper"] .wb-sync-backdrop.wb-sync-backdrop-transparent {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  pointer-events: none;
+}
+
 .wb-sync-modal {
   position: absolute;
   top: 50%;
@@ -3401,6 +3928,92 @@
 
 .wb-sync-meta.wb-warn {
   color: #EF4444;
+}
+
+.wb-anki-delete-inner,
+.wb-sync-inner {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  flex-shrink: 0;
+}
+
+.wb-anki-delete-modal.wb-anchored,
+.wb-sync-modal.wb-sync-anchored {
+  top: auto;
+  bottom: 38px;
+  left: 10px;
+  right: 10px;
+  transform: none;
+  justify-content: flex-end;
+  border: 2px solid #EF4444;
+  border-radius: 12px;
+  box-shadow: 0 -10px 28px rgba(0, 0, 0, 0.32);
+  max-height: 0;
+  opacity: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 25;
+  transition:
+    max-height 280ms cubic-bezier(0.22, 1, 0.36, 1) 0ms,
+    opacity 120ms ease 160ms;
+}
+
+.wb-sync-modal.wb-sync-anchored {
+  border-color: #179CDE;
+}
+
+.wb-anki-delete-modal.wb-anchored.wb-anchored-open,
+.wb-sync-modal.wb-sync-anchored.wb-anchored-open {
+  opacity: 1;
+  pointer-events: auto;
+  transition:
+    max-height 380ms cubic-bezier(0.22, 1, 0.36, 1) 0ms,
+    opacity 140ms ease 0ms;
+}
+
+.wb-anki-delete-seam,
+.wb-sync-seam {
+  position: absolute;
+  height: 2px;
+  background: var(--bg-chrome);
+  z-index: 26;
+  pointer-events: none;
+}
+
+.wb-anki-delete-seam[hidden],
+.wb-sync-seam[hidden] {
+  display: none;
+}
+
+.wb-batch-delete-btn.wb-anki-delete-active,
+.wb-batch-delete-btn.wb-anki-delete-active:hover:not(:disabled) {
+  border: 2px solid #EF4444;
+  border-top: 0;
+  border-radius: 0 0 7px 7px;
+  background: #17171C;
+  color: #EF4444;
+  box-shadow: none;
+}
+
+.wb-root[data-theme="paper"] .wb-batch-delete-btn.wb-anki-delete-active,
+.wb-root[data-theme="paper"] .wb-batch-delete-btn.wb-anki-delete-active:hover:not(:disabled) {
+  background: #E2DCD1;
+}
+
+.wb-batch-send-btn.wb-anki-send-active,
+.wb-batch-send-btn.wb-anki-send-active:hover:not(:disabled) {
+  border: 2px solid #179CDE;
+  border-top: 0;
+  border-radius: 0 0 7px 7px;
+  background: #17171C;
+  color: #179CDE;
+  box-shadow: none;
+}
+
+.wb-root[data-theme="paper"] .wb-batch-send-btn.wb-anki-send-active,
+.wb-root[data-theme="paper"] .wb-batch-send-btn.wb-anki-send-active:hover:not(:disabled) {
+  background: #E2DCD1;
 }
 
 .wb-sync-footer {

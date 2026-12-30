@@ -62,7 +62,8 @@
     chevron: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
     trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>',
     restore: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>',
-    rightArrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>'
+    rightArrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>',
+    removeFromBox: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2"/><path d="M14 14 4 4"/><path d="M12 4H4v8"/></svg>'
   };
 
   const Store = globalThis.WatchBuddyStorage;
@@ -99,6 +100,8 @@
   let stylesheetReady = false;
   let stylesheetCallbacks = [];
   let editingBibleId = null;
+  let isBibleDeleteConfirmOpen = false;
+  const styledSelectControllers = [];
   let settingsState = {
     theme: DEFAULT_THEME,
     apiKey: '',
@@ -128,6 +131,7 @@
   let manualOverride = false;
   let isManualOpen = false;
   let isBufferOpen = false;
+  let isSubtitleCollapsed = false;
   let lastObservedTime = 0;
   let captureTimer = null;
   let mutationObserver = null;
@@ -159,8 +163,16 @@
   let isTrashModalOpen = false;
   let isConfirmingClearTrash = false;
   let isSyncConfirmOpen = false;
+  let isSyncConfirmAnchored = false;
+  let activeSyncTriggerEl = null;
+  let syncCloseTimer = null;
   let pendingSyncItemIds = null; // null = sync all unsynced, array = selected batch
   let pendingAnkiDeleteItemIds = [];
+  let isAnkiDeleteAnchored = false;
+  let activeAnkiDeleteTriggerEl = null;
+  let suppressVaultScrollClose = false;
+  let ankiDeleteCloseTimer = null;
+  let selectedBatchIds = [];
   let selectedBatchUnsyncedIds = [];
   let selectedBatchSyncedIds = [];
   let vaultFilterType = 'all'; // 'all' | 'word' | 'phrase'
@@ -169,6 +181,7 @@
   let isAnkiSyncing = false;
   let vaultSearchQuery = '';
   const expandedVaultIds = new Set();
+  let episodeAssistantReplies = []; // [{ focusSpan, fullLine, replyText }]
 
   // ---------------------------------------------------------------------------
   // Utilities
@@ -474,6 +487,7 @@
       updateMetaAndBufferUI();
     }
     sessionLoadedForUrl = '';
+    episodeAssistantReplies = [];
     lastNudgeCheckAt = 0;
     disarmWrapButton();
     hideMismatchBanner();
@@ -1318,25 +1332,103 @@
     return Boolean(selectionRange && selectionRange.start !== selectionRange.end && focusedSpan);
   }
 
+  function getWordMatchKey(str) {
+    if (Store?.normalizeWordMatchKey) {
+      return Store.normalizeWordMatchKey(str);
+    }
+    return String(str || '')
+      .replace(/[\u0301\u0300\u0341]/g, '')
+      .replace(/^[\s"'«»„“()\[\].,!?;:—–\-…]+|[\s"'«»„“()\[\].,!?;:—–\-…]+$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase()
+      .replace(/ё/g, 'е');
+  }
+
+  function isPartialPhraseCandidate(candidate) {
+    if (!candidate || candidate.type !== 'phrase') return false;
+    const targetKey = getWordMatchKey(candidate.target);
+    const sentenceKey = getWordMatchKey(candidate.sentence);
+    return Boolean(targetKey && sentenceKey && targetKey !== sentenceKey);
+  }
+
+  function getCachedPhraseTranslation(target, sentence) {
+    const targetKey = getWordMatchKey(target);
+    const sentenceKey = getWordMatchKey(sentence);
+    if (!targetKey || !sentenceKey || targetKey === sentenceKey) return '';
+    const clean = normalizeSubtitleText(target);
+    return clean ? translationCache.get(clean)?.text || '' : '';
+  }
+
+  function findMatchingAssistantReply(target, baseForm = '') {
+    if (episodeAssistantReplies.length === 0) return '';
+    const candKeys = new Set();
+    const tKey = getWordMatchKey(target);
+    const bKey = getWordMatchKey(baseForm);
+    if (tKey) candKeys.add(tKey);
+    if (bKey) candKeys.add(bKey);
+    if (candKeys.size === 0) return '';
+
+    for (let i = episodeAssistantReplies.length - 1; i >= 0; i -= 1) {
+      const entry = episodeAssistantReplies[i];
+      if (!entry?.focusSpan || !entry.replyText) continue;
+      const focusKey = getWordMatchKey(entry.focusSpan);
+      if (focusKey && candKeys.has(focusKey)) {
+        return entry.replyText;
+      }
+      if (isSingleWordText(entry.focusSpan)) {
+        const cachedLemma = dictCache.get(entry.focusSpan.toLowerCase())?.entries?.[0]?.lemma || '';
+        const lemmaKey = getWordMatchKey(cachedLemma);
+        if (lemmaKey && candKeys.has(lemmaKey)) {
+          return entry.replyText;
+        }
+      }
+    }
+    return '';
+  }
+
   function buildWiktionaryCandidate(result) {
-    const primary = result?.entries?.[0];
+    const entries = Array.isArray(result?.entries) ? result.entries : [];
+    const primary = entries[0];
     if (!primary) return null;
-    const definitions = Array.isArray(primary.definitions) ? primary.definitions : [];
-    const formattedDefs = definitions
-      .map((d, idx) => `${idx + 1}. ${String(d?.text || '').trim()}`)
-      .filter((line) => line.length > 3)
-      .join('\n');
+
+    let formattedDefs = '';
+    if (entries.length > 1) {
+      const blocks = [];
+      for (const entry of entries) {
+        const defs = Array.isArray(entry?.definitions) ? entry.definitions : [];
+        const lines = defs
+          .map((d, idx) => `${idx + 1}. ${String(d?.text || '').trim()}`)
+          .filter((line) => line.length > 3);
+        if (lines.length === 0) continue;
+        const headLemma = String(entry?.lemma || '').trim();
+        const headPos = String(entry?.pos || '').trim().toLowerCase();
+        const header = headLemma ? `${headLemma}${headPos ? ` (${headPos})` : ''}` : '';
+        blocks.push(header ? `${header}\n${lines.join('\n')}` : lines.join('\n'));
+      }
+      formattedDefs = blocks.join('\n');
+    } else {
+      const definitions = Array.isArray(primary.definitions) ? primary.definitions : [];
+      formattedDefs = definitions
+        .map((d, idx) => `${idx + 1}. ${String(d?.text || '').trim()}`)
+        .filter((line) => line.length > 3)
+        .join('\n');
+    }
+
+    const target = String(result.word || primary.lemma || '').trim();
+    const baseForm = String(primary.lemma || result.word || '').trim();
 
     return {
       type: 'word',
-      target: String(result.word || primary.lemma || '').trim(),
-      baseForm: String(primary.lemma || result.word || '').trim(),
+      target,
+      baseForm,
       pos: String(primary.pos || '').trim().toLowerCase(),
       formNote: primary.formInfo?.formDesc ? String(primary.formInfo.formDesc).trim() : '',
       definition: formattedDefs,
-      aiNote: '',
+      aiNote: findMatchingAssistantReply(target, baseForm),
       sentence: displayedLine?.text || '',
       sentenceTranslation: getCurrentSentenceTranslation(),
+      phraseTranslation: '',
       source: activeBibleName || 'General Russian',
       timestamp: getCurrentTimestampLabel()
     };
@@ -1345,7 +1437,8 @@
   function buildQuickCheckCandidate() {
     const lineText = String(displayedLine?.text || '').trim();
     if (!lineText) return null;
-    const target = isMultiWordSelection() ? focusedSpan : lineText;
+    const isPhrase = isMultiWordSelection();
+    const target = isPhrase ? focusedSpan : lineText;
     return {
       type: 'phrase',
       target,
@@ -1353,9 +1446,10 @@
       pos: '',
       formNote: '',
       definition: '',
-      aiNote: '',
+      aiNote: isPhrase ? findMatchingAssistantReply(target, '') : '',
       sentence: lineText,
       sentenceTranslation: getCurrentSentenceTranslation(),
+      phraseTranslation: isPhrase ? getCachedPhraseTranslation(target, lineText) : '',
       source: activeBibleName || 'General Russian',
       timestamp: getCurrentTimestampLabel()
     };
@@ -1404,6 +1498,7 @@
       aiNote: String(replyText || '').trim(),
       sentence,
       sentenceTranslation,
+      phraseTranslation: type === 'phrase' ? getCachedPhraseTranslation(target, sentence) : '',
       source,
       timestamp
     };
@@ -1428,6 +1523,13 @@
     const candidate = getCandidate();
     if (!candidate || (!candidate.target && !candidate.baseForm)) return;
     try {
+      const existing = Store.findSavedItemMatch(savedItemsCache, candidate);
+      if (!existing && isPartialPhraseCandidate(candidate) && !candidate.phraseTranslation) {
+        const phraseRes = await translateLocally(candidate.target);
+        if (phraseRes?.text) {
+          candidate.phraseTranslation = phraseRes.text;
+        }
+      }
       await Store.toggleSavedItem(candidate);
       await refreshSavedItemsCache();
     } catch {
@@ -1801,8 +1903,24 @@
     });
   }
 
+  function setSubtitleCollapsed(collapsed) {
+    isSubtitleCollapsed = Boolean(collapsed);
+    if (refs?.lineCard) {
+      refs.lineCard.classList.toggle('wb-collapsed', isSubtitleCollapsed);
+    }
+    if (refs?.lineCollapseBtn) {
+      refs.lineCollapseBtn.setAttribute('aria-expanded', String(!isSubtitleCollapsed));
+      const label = isSubtitleCollapsed ? 'Expand subtitle card' : 'Collapse subtitle card';
+      refs.lineCollapseBtn.title = label;
+      refs.lineCollapseBtn.setAttribute('aria-label', label);
+    }
+  }
+
   function handleTokenMouseDown(idx, event) {
     if (event.button !== 0) return;
+    if (isSubtitleCollapsed) {
+      setSubtitleCollapsed(false);
+    }
     event.preventDefault();
     isDraggingTokens = true;
     dragStartIdx = idx;
@@ -1913,6 +2031,7 @@
 
     if (prevText !== nextText) {
       clearTokenSelection();
+      setSubtitleCollapsed(false);
     }
 
     refs.ruLine.className = 'wb-ru-line';
@@ -2222,7 +2341,11 @@
     const contentWrap = document.createElement('div');
     contentWrap.className = 'wb-content-wrap';
 
-    // Body (scrollable thread + Current Line Card)
+    // Body container (height-based container query wrapper for split/unified scroll)
+    const bodyContainer = document.createElement('div');
+    bodyContainer.className = 'wb-body-container';
+
+    // Body (holds pinned subtitle zone + independent chat zone)
     const body = document.createElement('div');
     body.className = 'wb-body';
     body.addEventListener('click', (e) => {
@@ -2231,7 +2354,7 @@
       if (
         target instanceof Element &&
         target.closest(
-          '.wb-token, .wb-dict-card, .wb-meta-btn, .wb-manual-box, .wb-buffer-panel, .wb-msg, .wb-bookmark-btn'
+          '.wb-token, .wb-dict-card, .wb-meta-btn, .wb-manual-box, .wb-buffer-panel, .wb-msg, .wb-bookmark-btn, .wb-line-collapse-btn'
         )
       ) {
         return;
@@ -2240,6 +2363,9 @@
         clearTokenSelection();
       }
     });
+
+    const subtitleZone = document.createElement('div');
+    subtitleZone.className = 'wb-subtitle-zone';
 
     const divider = document.createElement('div');
     divider.className = 'wb-timestamp-divider';
@@ -2256,6 +2382,14 @@
     ruLine.className = 'wb-ru-line wb-empty';
     ruLine.lang = 'ru';
     ruLine.textContent = NO_TRACK_MESSAGE;
+    ruLine.addEventListener('click', () => {
+      if (isSubtitleCollapsed) {
+        setSubtitleCollapsed(false);
+      }
+    });
+
+    const lineHeadActions = document.createElement('div');
+    lineHeadActions.className = 'wb-line-head-actions';
 
     const lineBookmarkBtn = createIconButton({
       className: 'wb-bookmark-btn wb-line-bookmark',
@@ -2266,7 +2400,19 @@
     lineBookmarkBtn.hidden = true;
     lineBookmarkBtn.setAttribute('aria-pressed', 'false');
 
-    lineHead.append(ruLine, lineBookmarkBtn);
+    const lineCollapseBtn = createIconButton({
+      className: 'wb-icon-btn wb-line-collapse-btn',
+      icon: ICONS.chevron,
+      title: 'Collapse subtitle card',
+      onClick: (e) => {
+        e.stopPropagation();
+        setSubtitleCollapsed(!isSubtitleCollapsed);
+      }
+    });
+    lineCollapseBtn.setAttribute('aria-expanded', 'true');
+
+    lineHeadActions.append(lineBookmarkBtn, lineCollapseBtn);
+    lineHead.append(ruLine, lineHeadActions);
 
     const enLine = document.createElement('p');
     enLine.className = 'wb-en-line';
@@ -2350,11 +2496,18 @@
 
     lineCard.append(lineHead, enLine, dictCard, cardMeta, manualBox, bufferPanel);
 
+    subtitleZone.append(divider, lineCard);
+
+    const chatZone = document.createElement('div');
+    chatZone.className = 'wb-chat-zone';
+
     const messages = document.createElement('div');
     messages.className = 'wb-messages';
     messages.setAttribute('aria-live', 'polite');
 
-    body.append(divider, lineCard, messages);
+    chatZone.appendChild(messages);
+    body.append(subtitleZone, chatZone);
+    bodyContainer.appendChild(body);
 
     // Pinned Footer Input Bar
     const footer = document.createElement('footer');
@@ -2434,6 +2587,23 @@
     settingsSheet.className = 'wb-settings-sheet';
     settingsSheet.setAttribute('role', 'region');
     settingsSheet.setAttribute('aria-label', 'Watch Buddy settings');
+    settingsSheet.addEventListener('click', (e) => {
+      const target = e.target;
+      if (styledSelectControllers.some((c) => c.isOpen())) {
+        if (!(target instanceof Element && target.closest('.wb-select-wrap'))) {
+          closeAllStyledSelects();
+        }
+      }
+      if (!isBibleDeleteConfirmOpen) return;
+      if (
+        refs?.bibleDeleteWrap &&
+        target instanceof Element &&
+        refs.bibleDeleteWrap.contains(target)
+      ) {
+        return;
+      }
+      setBibleDeleteConfirmOpen(false);
+    });
 
     // Theme section
     const themeSection = document.createElement('div');
@@ -2536,7 +2706,8 @@
     customModelSaveBtn.textContent = 'Apply';
     customModelSaveBtn.addEventListener('click', saveSettingsCustomModel);
     customModelRow.append(customModelInput, customModelSaveBtn);
-    modelSection.append(modelLabel, modelSelect, customModelRow);
+    const modelSelectCtrl = createStyledSelectWrapper(modelSelect, 'Buddy model');
+    modelSection.append(modelLabel, modelSelectCtrl.wrap, customModelRow);
 
     // Saved Context section
     const bibleSection = document.createElement('div');
@@ -2568,6 +2739,7 @@
     bibleSelect.addEventListener('change', async () => {
       const nextId = bibleSelect.value;
       settingsState.activeBibleId = nextId;
+      setBibleDeleteConfirmOpen(false);
       disarmWrapButton();
       hideMismatchBanner();
       closeSettingsBibleEditor();
@@ -2582,23 +2754,59 @@
     bibleNewBtn.type = 'button';
     bibleNewBtn.className = 'wb-settings-btn';
     bibleNewBtn.textContent = '+ New';
-    bibleNewBtn.addEventListener('click', () => openSettingsBibleEditor(null));
+    bibleNewBtn.addEventListener('click', () => {
+      setBibleDeleteConfirmOpen(false);
+      openSettingsBibleEditor(null);
+    });
     const bibleEditBtn = document.createElement('button');
     bibleEditBtn.type = 'button';
     bibleEditBtn.className = 'wb-settings-btn';
     bibleEditBtn.textContent = 'Edit';
     bibleEditBtn.disabled = true;
     bibleEditBtn.addEventListener('click', () => {
+      setBibleDeleteConfirmOpen(false);
       const active = settingsState.showBibles.find((b) => b.id === settingsState.activeBibleId);
       if (active) openSettingsBibleEditor(active);
     });
+    const bibleDeleteWrap = document.createElement('div');
+    bibleDeleteWrap.className = 'wb-bible-delete-wrap';
+
     const bibleDeleteBtn = document.createElement('button');
     bibleDeleteBtn.type = 'button';
     bibleDeleteBtn.className = 'wb-settings-btn wb-settings-btn-danger';
     bibleDeleteBtn.textContent = 'Delete';
     bibleDeleteBtn.disabled = true;
-    bibleDeleteBtn.addEventListener('click', async () => {
+    bibleDeleteBtn.setAttribute('aria-expanded', 'false');
+    bibleDeleteBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
       const active = settingsState.showBibles.find((b) => b.id === settingsState.activeBibleId);
+      if (!active) return;
+      setBibleDeleteConfirmOpen(!isBibleDeleteConfirmOpen);
+    });
+
+    const bibleDeleteConfirm = document.createElement('div');
+    bibleDeleteConfirm.className = 'wb-bible-delete-confirm';
+    bibleDeleteConfirm.setAttribute('role', 'group');
+    bibleDeleteConfirm.setAttribute('aria-label', 'Confirm delete saved context');
+    bibleDeleteConfirm.setAttribute('aria-hidden', 'true');
+
+    const bibleDeleteCancelBtn = document.createElement('button');
+    bibleDeleteCancelBtn.type = 'button';
+    bibleDeleteCancelBtn.className = 'wb-bible-delete-cancel';
+    bibleDeleteCancelBtn.textContent = 'Cancel';
+    bibleDeleteCancelBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setBibleDeleteConfirmOpen(false);
+    });
+
+    const bibleDeleteYesBtn = document.createElement('button');
+    bibleDeleteYesBtn.type = 'button';
+    bibleDeleteYesBtn.className = 'wb-bible-delete-yes';
+    bibleDeleteYesBtn.textContent = 'Delete';
+    bibleDeleteYesBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const active = settingsState.showBibles.find((b) => b.id === settingsState.activeBibleId);
+      setBibleDeleteConfirmOpen(false);
       if (!active) return;
       await Store?.deleteShowBible(active.id);
       closeSettingsBibleEditor();
@@ -2606,7 +2814,10 @@
       refreshActiveBibleBadge();
       setSettingsStatus(bibleStatus, `Deleted "${active.name}".`);
     });
-    bibleBtnRow.append(bibleNewBtn, bibleEditBtn, bibleDeleteBtn);
+
+    bibleDeleteConfirm.append(bibleDeleteCancelBtn, bibleDeleteYesBtn);
+    bibleDeleteWrap.append(bibleDeleteBtn, bibleDeleteConfirm);
+    bibleBtnRow.append(bibleNewBtn, bibleEditBtn, bibleDeleteWrap);
 
     const bibleEditor = document.createElement('div');
     bibleEditor.className = 'wb-settings-editor';
@@ -2649,7 +2860,8 @@
     bibleStatus.className = 'wb-settings-status';
     bibleStatus.textContent = 'Using General Russian mode.';
 
-    bibleSection.append(bibleLabelRow, bibleSelect, bibleBtnRow, bibleEditor, bibleStatus);
+    const bibleSelectCtrl = createStyledSelectWrapper(bibleSelect, 'Active Saved Context');
+    bibleSection.append(bibleLabelRow, bibleSelectCtrl.wrap, bibleBtnRow, bibleEditor, bibleStatus);
 
     // AnkiConnect section (mirrored from popup Settings)
     const ankiSection = document.createElement('div');
@@ -2785,10 +2997,11 @@
     const ankiStatusText = document.createElement('div');
     ankiStatusText.className = 'wb-settings-status';
 
+    const ankiDeckSelectCtrl = createStyledSelectWrapper(ankiDeckSelect, 'Anki target deck');
     ankiSection.append(
       ankiHead,
       ankiUrlRow,
-      ankiDeckSelect,
+      ankiDeckSelectCtrl.wrap,
       ankiSubdeckInput,
       ankiSplitToggle,
       ankiDeckPreview,
@@ -2805,6 +3018,24 @@
     vaultView.setAttribute('aria-hidden', 'true');
     vaultView.setAttribute('role', 'region');
     vaultView.setAttribute('aria-label', 'Bookmarks');
+    vaultView.addEventListener('click', (e) => {
+      const target = e.target;
+      if (!(target instanceof Element)) return;
+      if (
+        pendingAnkiDeleteItemIds.length > 0 &&
+        isAnkiDeleteAnchored &&
+        !target.closest('.wb-anki-delete-modal, .wb-vault-delete-anki-btn, .wb-batch-delete-btn')
+      ) {
+        setDrawerAnkiDeleteOpen(null);
+      }
+      if (
+        isSyncConfirmOpen &&
+        isSyncConfirmAnchored &&
+        !target.closest('.wb-sync-modal, .wb-batch-send-btn')
+      ) {
+        setSyncConfirmOpen(false);
+      }
+    });
 
     const vaultHeader = document.createElement('div');
     vaultHeader.className = 'wb-vault-header';
@@ -2890,6 +3121,31 @@
       vaultFilters.appendChild(pill);
     }
 
+    const vaultFilterRight = document.createElement('div');
+    vaultFilterRight.className = 'wb-vault-filter-right';
+
+    const vaultBatchBinBtn = document.createElement('button');
+    vaultBatchBinBtn.type = 'button';
+    vaultBatchBinBtn.className = 'wb-vault-bin-btn';
+    vaultBatchBinBtn.textContent = 'Send to bin';
+    vaultBatchBinBtn.hidden = true;
+    vaultBatchBinBtn.title = 'Send selected to Recycle Bin';
+    vaultBatchBinBtn.setAttribute('aria-label', 'Send selected to Recycle Bin');
+    vaultBatchBinBtn.addEventListener('click', async () => {
+      if (selectedBatchIds.length === 0 || !Store?.removeSavedItems) return;
+      const ids = selectedBatchIds.slice();
+      setDrawerAnkiDeleteOpen(null);
+      const res = await Store.removeSavedItems(ids, { moveToTrash: true });
+      for (const id of ids) {
+        expandedVaultIds.delete(id);
+      }
+      await refreshSavedItemsCache();
+      if (res?.removedCount > 0) {
+        const noun = res.removedCount === 1 ? 'item' : 'items';
+        showToast(`Moved ${res.removedCount} ${noun} to Recycle Bin.`);
+      }
+    });
+
     const vaultTrashBtn = document.createElement('button');
     vaultTrashBtn.type = 'button';
     vaultTrashBtn.className = 'wb-vault-trash-btn';
@@ -2905,7 +3161,8 @@
     vaultTrashCount.textContent = '0';
     vaultTrashBtn.append(vaultTrashIcon, vaultTrashCount);
     vaultTrashBtn.addEventListener('click', () => setTrashModalOpen(true));
-    vaultFilters.appendChild(vaultTrashBtn);
+    vaultFilterRight.append(vaultBatchBinBtn, vaultTrashBtn);
+    vaultFilters.appendChild(vaultFilterRight);
 
     const vaultSourceWrap = document.createElement('div');
     vaultSourceWrap.className = 'wb-vault-source-wrap';
@@ -2955,6 +3212,17 @@
 
     const vaultList = document.createElement('div');
     vaultList.className = 'wb-vault-list';
+    vaultList.addEventListener('scroll', () => {
+      if (
+        !suppressVaultScrollClose &&
+        pendingAnkiDeleteItemIds.length > 0 &&
+        isAnkiDeleteAnchored &&
+        activeAnkiDeleteTriggerEl &&
+        activeAnkiDeleteTriggerEl !== refs?.batchDeleteBtn
+      ) {
+        setDrawerAnkiDeleteOpen(null);
+      }
+    });
 
     // Recycle Bin pop-up modal inside the Saved Vault view
     const trashBackdrop = document.createElement('div');
@@ -3089,7 +3357,14 @@
       triggerDrawerAnkiSync('', false, ids);
     });
     syncFooter.append(syncConfirmCancel, syncConfirmYes);
-    syncModal.append(syncHeader, syncBody, syncFooter);
+    const syncInner = document.createElement('div');
+    syncInner.className = 'wb-sync-inner';
+    syncInner.append(syncHeader, syncBody, syncFooter);
+    syncModal.appendChild(syncInner);
+
+    const syncSeam = document.createElement('div');
+    syncSeam.className = 'wb-sync-seam';
+    syncSeam.hidden = true;
 
     const ankiDeleteBackdrop = document.createElement('div');
     ankiDeleteBackdrop.className = 'wb-sync-backdrop wb-anki-delete-backdrop';
@@ -3143,7 +3418,14 @@
       if (ids.length > 0) triggerDrawerAnkiDelete(ids);
     });
     ankiDeleteFooter.append(ankiDeleteCancel, ankiDeleteYes);
-    ankiDeleteModal.append(ankiDeleteHeader, ankiDeleteBody, ankiDeleteFooter);
+    const ankiDeleteInner = document.createElement('div');
+    ankiDeleteInner.className = 'wb-anki-delete-inner';
+    ankiDeleteInner.append(ankiDeleteHeader, ankiDeleteBody, ankiDeleteFooter);
+    ankiDeleteModal.appendChild(ankiDeleteInner);
+
+    const ankiDeleteSeam = document.createElement('div');
+    ankiDeleteSeam.className = 'wb-anki-delete-seam';
+    ankiDeleteSeam.hidden = true;
 
     const ankiBatchDrawer = document.createElement('div');
     ankiBatchDrawer.className = 'wb-anki-batch-drawer';
@@ -3152,12 +3434,23 @@
 
     const batchDeleteBtn = createIconButton({
       className: 'wb-batch-btn wb-batch-delete-btn',
-      icon: ICONS.trash,
+      icon: ICONS.removeFromBox,
       title: 'Delete selected from Anki',
-      onClick: () => {
+      onClick: (e) => {
+        e.stopPropagation();
+        if (
+          pendingAnkiDeleteItemIds.length > 0 &&
+          isAnkiDeleteAnchored &&
+          activeAnkiDeleteTriggerEl === batchDeleteBtn
+        ) {
+          setDrawerAnkiDeleteOpen(null);
+          return;
+        }
         if (selectedBatchSyncedIds.length === 0) return;
         const selected = savedItemsCache.filter((i) => selectedBatchSyncedIds.includes(i.id));
-        if (selected.length > 0) setDrawerAnkiDeleteOpen(selected);
+        if (selected.length > 0) {
+          setDrawerAnkiDeleteOpen(selected, { anchored: true, triggerEl: batchDeleteBtn });
+        }
       }
     });
     batchDeleteBtn.hidden = true;
@@ -3166,9 +3459,21 @@
       className: 'wb-batch-btn wb-batch-send-btn',
       icon: ICONS.rightArrow,
       title: 'Send selected to Anki',
-      onClick: () => {
+      onClick: (e) => {
+        e.stopPropagation();
+        if (
+          isSyncConfirmOpen &&
+          isSyncConfirmAnchored &&
+          activeSyncTriggerEl === batchSendBtn
+        ) {
+          setSyncConfirmOpen(false);
+          return;
+        }
         if (selectedBatchUnsyncedIds.length === 0) return;
-        setSyncConfirmOpen(true, selectedBatchUnsyncedIds.slice());
+        setSyncConfirmOpen(true, selectedBatchUnsyncedIds.slice(), {
+          anchored: true,
+          triggerEl: batchSendBtn
+        });
       }
     });
     batchSendBtn.hidden = true;
@@ -3205,8 +3510,10 @@
       trashModal,
       syncBackdrop,
       syncModal,
+      syncSeam,
       ankiDeleteBackdrop,
-      ankiDeleteModal
+      ankiDeleteModal,
+      ankiDeleteSeam
     );
 
     const mismatchBanner = document.createElement('div');
@@ -3334,7 +3641,7 @@
     notebookSheet.append(notebookHead, notebookView, notebookEditWrap, notebookStatus);
 
     contentWrap.append(
-      body,
+      bodyContainer,
       footer,
       vaultView,
       notebookBackdrop,
@@ -3390,6 +3697,7 @@
       vaultSourceTriggerCount,
       vaultSourceList,
       vaultFilterBtns,
+      vaultBatchBinBtn,
       vaultTrashBtn,
       vaultTrashCount,
       vaultList,
@@ -3403,11 +3711,15 @@
       trashConfirmMsg,
       syncBackdrop,
       syncModal,
+      syncInner,
+      syncSeam,
       syncConfirmMsg,
       syncConfirmMeta,
       syncConfirmYes,
       ankiDeleteBackdrop,
       ankiDeleteModal,
+      ankiDeleteInner,
+      ankiDeleteSeam,
       ankiDeleteMsg,
       ankiDeleteYes,
       ankiBatchDrawer,
@@ -3417,11 +3729,15 @@
       apiKeyInput,
       apiKeyStatus,
       modelSelect,
+      modelSelectCtrl,
       customModelRow,
       customModelInput,
       bibleSelect,
+      bibleSelectCtrl,
       bibleEditBtn,
+      bibleDeleteWrap,
       bibleDeleteBtn,
+      bibleDeleteConfirm,
       bibleEditor,
       bibleNameInput,
       bibleEpisodeInput,
@@ -3432,6 +3748,7 @@
       ankiUrlInput,
       ankiTestBtn,
       ankiDeckSelect,
+      ankiDeckSelectCtrl,
       ankiSubdeckInput,
       ankiSplitContext,
       ankiDeckPreview,
@@ -3442,11 +3759,16 @@
       wrapBtn,
       mismatchBanner,
       mismatchText,
+      bodyContainer,
       body,
+      subtitleZone,
+      chatZone,
       footer,
       divider,
+      lineCard,
       ruLine,
       lineBookmarkBtn,
+      lineCollapseBtn,
       enLine,
       dictCard,
       dictBookmarkBtn: null,
@@ -3481,7 +3803,18 @@
     refs.vaultSourceTrigger.setAttribute('aria-expanded', String(isVaultSourceMenuOpen));
   }
 
-  function setDrawerAnkiDeleteOpen(itemOrItems = null) {
+  function clearAnkiDeleteTriggerState() {
+    if (activeAnkiDeleteTriggerEl) {
+      activeAnkiDeleteTriggerEl.classList.remove('wb-anki-delete-active');
+      activeAnkiDeleteTriggerEl = null;
+    }
+    refs?.batchDeleteBtn?.classList.remove('wb-anki-delete-active');
+    if (refs?.ankiDeleteSeam) {
+      refs.ankiDeleteSeam.hidden = true;
+    }
+  }
+
+  function setDrawerAnkiDeleteOpen(itemOrItems = null, { anchored = false, triggerEl = null } = {}) {
     const items = Array.isArray(itemOrItems)
       ? itemOrItems.filter((entry) => entry && entry.id)
       : itemOrItems && itemOrItems.id
@@ -3490,7 +3823,14 @@
     pendingAnkiDeleteItemIds = items.map((entry) => entry.id);
     const isOpenNow = pendingAnkiDeleteItemIds.length > 0;
     if (!refs?.ankiDeleteModal || !refs?.ankiDeleteBackdrop) return;
+
+    if (ankiDeleteCloseTimer) {
+      clearTimeout(ankiDeleteCloseTimer);
+      ankiDeleteCloseTimer = null;
+    }
+
     if (isOpenNow) {
+      clearAnkiDeleteTriggerState();
       setVaultSourceMenuOpen(false);
       setTrashModalOpen(false);
       setSyncConfirmOpen(false);
@@ -3505,25 +3845,118 @@
       if (refs.ankiDeleteYes) {
         refs.ankiDeleteYes.disabled = isAnkiSyncing;
       }
+
+      isAnkiDeleteAnchored = Boolean(anchored);
+      refs.ankiDeleteBackdrop.hidden = false;
+      refs.ankiDeleteModal.hidden = false;
+
+      if (isAnkiDeleteAnchored) {
+        const isBatchTrigger = !triggerEl || triggerEl === refs.batchDeleteBtn;
+        activeAnkiDeleteTriggerEl = isBatchTrigger ? refs.batchDeleteBtn : triggerEl;
+        refs.ankiDeleteModal.classList.add('wb-anchored');
+        refs.ankiDeleteModal.classList.remove('wb-anchored-open');
+        refs.ankiDeleteModal.style.maxHeight = '0px';
+
+        // Measure exact content height so the easing curve runs across the real modal height
+        const targetHeight = (refs.ankiDeleteInner?.scrollHeight || 190) + 4;
+
+        if (refs.vaultView) {
+          let vaultRect = refs.vaultView.getBoundingClientRect();
+          let triggerRect = triggerEl.getBoundingClientRect();
+          if (!isBatchTrigger && refs.vaultList) {
+            const availableAbove = triggerRect.top - vaultRect.top;
+            if (availableAbove < targetHeight + 16) {
+              suppressVaultScrollClose = true;
+              refs.vaultList.scrollTop -= targetHeight + 16 - availableAbove;
+              setTimeout(() => {
+                suppressVaultScrollClose = false;
+              }, 100);
+              vaultRect = refs.vaultView.getBoundingClientRect();
+              triggerRect = triggerEl.getBoundingClientRect();
+            }
+          }
+          const bottomPx = Math.round(vaultRect.bottom - triggerRect.top);
+          refs.ankiDeleteModal.style.bottom = `${bottomPx}px`;
+          activeAnkiDeleteTriggerEl.classList.add('wb-anki-delete-active');
+          if (refs.ankiDeleteSeam) {
+            refs.ankiDeleteSeam.style.bottom = `${bottomPx}px`;
+            refs.ankiDeleteSeam.style.left = `${Math.round(triggerRect.left - vaultRect.left + 2)}px`;
+            refs.ankiDeleteSeam.style.width = `${Math.max(0, Math.round(triggerRect.width - 4))}px`;
+            refs.ankiDeleteSeam.hidden = false;
+          }
+        }
+
+        // Force reflow so the bottom-up reveal transitions smoothly from 0px to targetHeight
+        void refs.ankiDeleteModal.offsetHeight;
+        refs.ankiDeleteModal.style.maxHeight = `${targetHeight}px`;
+        refs.ankiDeleteModal.classList.add('wb-anchored-open');
+      } else {
+        refs.ankiDeleteModal.style.bottom = '';
+        refs.ankiDeleteModal.style.maxHeight = '';
+        refs.ankiDeleteModal.classList.remove('wb-anchored', 'wb-anchored-open');
+      }
+      return;
     }
-    refs.ankiDeleteBackdrop.hidden = !isOpenNow;
-    refs.ankiDeleteModal.hidden = !isOpenNow;
+
+    refs.ankiDeleteBackdrop.hidden = true;
+    if (isAnkiDeleteAnchored) {
+      refs.ankiDeleteModal.style.maxHeight = '0px';
+      refs.ankiDeleteModal.classList.remove('wb-anchored-open');
+      ankiDeleteCloseTimer = setTimeout(() => {
+        ankiDeleteCloseTimer = null;
+        isAnkiDeleteAnchored = false;
+        refs?.ankiDeleteModal?.classList.remove('wb-anchored');
+        if (refs?.ankiDeleteModal) {
+          refs.ankiDeleteModal.hidden = true;
+          refs.ankiDeleteModal.style.bottom = '';
+          refs.ankiDeleteModal.style.maxHeight = '';
+        }
+        clearAnkiDeleteTriggerState();
+      }, 300);
+    } else {
+      refs.ankiDeleteModal.classList.remove('wb-anchored', 'wb-anchored-open');
+      refs.ankiDeleteModal.style.bottom = '';
+      refs.ankiDeleteModal.style.maxHeight = '';
+      refs.ankiDeleteModal.hidden = true;
+      clearAnkiDeleteTriggerState();
+    }
   }
 
-  async function setSyncConfirmOpen(open, itemIds = null) {
+  function clearSyncTriggerState() {
+    if (activeSyncTriggerEl) {
+      activeSyncTriggerEl.classList.remove('wb-anki-send-active');
+      activeSyncTriggerEl = null;
+    }
+    refs?.batchSendBtn?.classList.remove('wb-anki-send-active');
+    refs?.syncBackdrop?.classList.remove('wb-sync-backdrop-transparent');
+    if (refs?.syncSeam) {
+      refs.syncSeam.hidden = true;
+    }
+  }
+
+  async function setSyncConfirmOpen(open, itemIds = null, { anchored = false, triggerEl = null } = {}) {
     isSyncConfirmOpen = Boolean(open);
     pendingSyncItemIds =
       isSyncConfirmOpen && Array.isArray(itemIds) && itemIds.length > 0
         ? itemIds.slice()
         : null;
     if (!refs?.syncModal || !refs?.syncBackdrop) return;
+
+    if (syncCloseTimer) {
+      clearTimeout(syncCloseTimer);
+      syncCloseTimer = null;
+    }
+
     if (isSyncConfirmOpen) {
+      clearSyncTriggerState();
       setVaultSourceMenuOpen(false);
       setTrashModalOpen(false);
       setDrawerAnkiDeleteOpen(null);
       if (Store?.getAnkiSettings) {
         ankiSettingsState = await Store.getAnkiSettings();
       }
+      if (!isSyncConfirmOpen) return;
+
       const idSet = pendingSyncItemIds ? new Set(pendingSyncItemIds) : null;
       const unsynced = idSet
         ? savedItemsCache.filter((i) => idSet.has(i.id) && !i.syncedToAnki)
@@ -3567,9 +4000,68 @@
       if (refs.syncConfirmYes) {
         refs.syncConfirmYes.disabled = !deckName || total === 0 || isAnkiSyncing;
       }
+
+      isSyncConfirmAnchored = Boolean(anchored);
+      refs.syncBackdrop.hidden = false;
+      refs.syncModal.hidden = false;
+
+      if (isSyncConfirmAnchored) {
+        activeSyncTriggerEl = triggerEl || refs.batchSendBtn;
+        refs.syncBackdrop.classList.add('wb-sync-backdrop-transparent');
+        refs.syncModal.classList.add('wb-sync-anchored');
+        refs.syncModal.classList.remove('wb-anchored-open');
+        refs.syncModal.style.maxHeight = '0px';
+
+        const targetHeight = (refs.syncInner?.scrollHeight || 170) + 4;
+        if (refs.vaultView && activeSyncTriggerEl) {
+          const vaultRect = refs.vaultView.getBoundingClientRect();
+          const triggerRect = activeSyncTriggerEl.getBoundingClientRect();
+          const bottomPx = Math.round(vaultRect.bottom - triggerRect.top);
+          refs.syncModal.style.bottom = `${bottomPx}px`;
+          activeSyncTriggerEl.classList.add('wb-anki-send-active');
+          if (refs.syncSeam) {
+            refs.syncSeam.style.bottom = `${bottomPx}px`;
+            refs.syncSeam.style.left = `${Math.round(triggerRect.left - vaultRect.left + 2)}px`;
+            refs.syncSeam.style.width = `${Math.max(0, Math.round(triggerRect.width - 4))}px`;
+            refs.syncSeam.hidden = false;
+          }
+        }
+
+        void refs.syncModal.offsetHeight;
+        refs.syncModal.style.maxHeight = `${targetHeight}px`;
+        refs.syncModal.classList.add('wb-anchored-open');
+      } else {
+        refs.syncBackdrop.classList.remove('wb-sync-backdrop-transparent');
+        refs.syncModal.style.bottom = '';
+        refs.syncModal.style.maxHeight = '';
+        refs.syncModal.classList.remove('wb-sync-anchored', 'wb-anchored-open');
+      }
+      return;
     }
-    refs.syncBackdrop.hidden = !isSyncConfirmOpen;
-    refs.syncModal.hidden = !isSyncConfirmOpen;
+
+    refs.syncBackdrop.hidden = true;
+    refs.syncBackdrop.classList.remove('wb-sync-backdrop-transparent');
+    if (isSyncConfirmAnchored) {
+      refs.syncModal.style.maxHeight = '0px';
+      refs.syncModal.classList.remove('wb-anchored-open');
+      syncCloseTimer = setTimeout(() => {
+        syncCloseTimer = null;
+        isSyncConfirmAnchored = false;
+        refs?.syncModal?.classList.remove('wb-sync-anchored');
+        if (refs?.syncModal) {
+          refs.syncModal.hidden = true;
+          refs.syncModal.style.bottom = '';
+          refs.syncModal.style.maxHeight = '';
+        }
+        clearSyncTriggerState();
+      }, 300);
+    } else {
+      refs.syncModal.classList.remove('wb-sync-anchored', 'wb-anchored-open');
+      refs.syncModal.style.bottom = '';
+      refs.syncModal.style.maxHeight = '';
+      refs.syncModal.hidden = true;
+      clearSyncTriggerState();
+    }
   }
 
   function setTrashModalOpen(open) {
@@ -3644,6 +4136,7 @@
       const previewText =
         (item.definition ? item.definition.split('\n')[0] : '') ||
         (item.aiNote ? extractPlainPreview(item.aiNote) : '') ||
+        item.phraseTranslation ||
         item.sentenceTranslation ||
         '';
       if (previewText) {
@@ -3793,12 +4286,39 @@
   function updateDrawerBatchBar(filteredItems = []) {
     if (!refs?.ankiBatchDrawer || !refs?.batchDeleteBtn || !refs?.batchSendBtn) return;
     const selected = filteredItems.filter((item) => expandedVaultIds.has(item.id));
+    selectedBatchIds = selected.map((i) => i.id);
     selectedBatchSyncedIds = selected.filter((i) => i.syncedToAnki).map((i) => i.id);
     selectedBatchUnsyncedIds = selected.filter((i) => !i.syncedToAnki).map((i) => i.id);
+
+    if (refs.vaultBatchBinBtn) {
+      const showBinBtn = selected.length >= 2;
+      refs.vaultBatchBinBtn.hidden = !showBinBtn;
+      if (showBinBtn) {
+        refs.vaultBatchBinBtn.title = `Send ${selected.length} selected to Recycle Bin`;
+        refs.vaultBatchBinBtn.setAttribute('aria-label', refs.vaultBatchBinBtn.title);
+      }
+    }
 
     const showBar =
       selected.length >= 2 &&
       (selectedBatchSyncedIds.length > 0 || selectedBatchUnsyncedIds.length > 0);
+
+    if (
+      !showBar &&
+      isAnkiDeleteAnchored &&
+      pendingAnkiDeleteItemIds.length > 0 &&
+      activeAnkiDeleteTriggerEl === refs.batchDeleteBtn
+    ) {
+      setDrawerAnkiDeleteOpen(null);
+    }
+    if (
+      !showBar &&
+      isSyncConfirmAnchored &&
+      isSyncConfirmOpen &&
+      activeSyncTriggerEl === refs.batchSendBtn
+    ) {
+      setSyncConfirmOpen(false);
+    }
 
     refs.batchDeleteBtn.hidden = selectedBatchSyncedIds.length === 0;
     refs.batchDeleteBtn.disabled = isAnkiSyncing;
@@ -4081,6 +4601,7 @@
       const previewText =
         (item.definition ? item.definition.split('\n')[0] : '') ||
         (item.aiNote ? extractPlainPreview(item.aiNote) : '') ||
+        item.phraseTranslation ||
         item.sentenceTranslation ||
         '';
       if (previewText) {
@@ -4216,7 +4737,15 @@
         deleteAnkiBtn.disabled = isAnkiSyncing;
         deleteAnkiBtn.addEventListener('click', (e) => {
           e.stopPropagation();
-          setDrawerAnkiDeleteOpen(item);
+          if (
+            pendingAnkiDeleteItemIds.length > 0 &&
+            isAnkiDeleteAnchored &&
+            activeAnkiDeleteTriggerEl === deleteAnkiBtn
+          ) {
+            setDrawerAnkiDeleteOpen(null);
+            return;
+          }
+          setDrawerAnkiDeleteOpen(item, { anchored: true, triggerEl: deleteAnkiBtn });
         });
         detailActions.appendChild(deleteAnkiBtn);
       }
@@ -4254,14 +4783,148 @@
     if (kind === 'error') el.classList.add('wb-status-error');
   }
 
+  function closeAllStyledSelects(exceptCtrl = null) {
+    for (const ctrl of styledSelectControllers) {
+      if (ctrl !== exceptCtrl && ctrl.isOpen()) {
+        ctrl.setOpen(false);
+      }
+    }
+  }
+
+  function createStyledSelectWrapper(selectEl, ariaLabel = '') {
+    selectEl.hidden = true;
+    const wrap = document.createElement('div');
+    wrap.className = 'wb-select-wrap';
+
+    const box = document.createElement('div');
+    box.className = 'wb-select-box';
+
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = 'wb-select-trigger';
+    trigger.setAttribute('aria-haspopup', 'listbox');
+    trigger.setAttribute('aria-expanded', 'false');
+    if (ariaLabel) trigger.setAttribute('aria-label', ariaLabel);
+
+    const labelSpan = document.createElement('span');
+    labelSpan.className = 'wb-select-label';
+
+    const chevron = document.createElement('span');
+    chevron.className = 'wb-select-chevron';
+    chevron.innerHTML = ICONS.chevron;
+
+    trigger.append(labelSpan, chevron);
+
+    const list = document.createElement('div');
+    list.className = 'wb-select-list';
+    list.setAttribute('role', 'listbox');
+    if (ariaLabel) list.setAttribute('aria-label', ariaLabel);
+
+    let openState = false;
+
+    const refresh = () => {
+      const options = Array.from(selectEl.options || []);
+      const currentValue = selectEl.value;
+      const selectedOpt =
+        options.find((opt) => opt.value === currentValue) || options[0] || null;
+      labelSpan.textContent = selectedOpt ? selectedOpt.textContent || '' : '';
+      labelSpan.classList.toggle('wb-placeholder', Boolean(selectedOpt && selectedOpt.value === '' && /select/i.test(selectedOpt.textContent || '')));
+      box.classList.toggle('wb-has-value', Boolean(currentValue));
+
+      list.replaceChildren();
+      for (const opt of options) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'wb-select-option';
+        btn.setAttribute('role', 'option');
+        const isSelected = opt.value === currentValue;
+        btn.classList.toggle('wb-selected', isSelected);
+        btn.setAttribute('aria-selected', String(isSelected));
+        btn.disabled = Boolean(opt.disabled);
+
+        const dot = document.createElement('span');
+        dot.className = 'wb-context-item-dot';
+        const text = document.createElement('span');
+        text.className = 'wb-select-option-text';
+        text.textContent = opt.textContent || '';
+
+        btn.append(dot, text);
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (selectEl.value !== opt.value) {
+            selectEl.value = opt.value;
+            selectEl.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+          setOpen(false);
+          refresh();
+        });
+        list.appendChild(btn);
+      }
+    };
+
+    const setOpen = (next) => {
+      openState = Boolean(next);
+      if (openState) {
+        closeAllStyledSelects(ctrl);
+        if (typeof setBibleDeleteConfirmOpen === 'function') {
+          setBibleDeleteConfirmOpen(false);
+        }
+        refresh();
+      }
+      box.classList.toggle('wb-open', openState);
+      trigger.setAttribute('aria-expanded', String(openState));
+      if (openState && refs?.settingsSheet) {
+        const sheetRect = refs.settingsSheet.getBoundingClientRect();
+        const trigRect = trigger.getBoundingClientRect();
+        const needed = Math.min(138, (selectEl.options?.length || 1) * 32 + 12);
+        const overflow = trigRect.bottom + needed - sheetRect.bottom;
+        if (overflow > 0) {
+          refs.settingsSheet.scrollTop += overflow;
+        }
+      }
+    };
+
+    trigger.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setOpen(!openState);
+    });
+
+    const ctrl = {
+      wrap,
+      refresh,
+      setOpen,
+      isOpen: () => openState
+    };
+    styledSelectControllers.push(ctrl);
+
+    box.append(trigger, list);
+    wrap.append(selectEl, box);
+    refresh();
+    return ctrl;
+  }
+
   function renderSettingsModelUI() {
     if (!refs?.modelSelect) return;
     const sentinel = Store?.CUSTOM_MODEL_SENTINEL || '__custom__';
     const isCustom = settingsState.modelPreset === sentinel;
     refs.modelSelect.value = isCustom ? sentinel : settingsState.modelPreset;
+    refs.modelSelectCtrl?.refresh();
     refs.customModelRow.hidden = !isCustom;
     if (shadow?.activeElement !== refs.customModelInput) {
       refs.customModelInput.value = settingsState.customModel || '';
+    }
+  }
+
+  function setBibleDeleteConfirmOpen(open) {
+    isBibleDeleteConfirmOpen = Boolean(open);
+    if (refs?.bibleDeleteWrap) {
+      refs.bibleDeleteWrap.classList.toggle('wb-delete-confirm-open', isBibleDeleteConfirmOpen);
+    }
+    if (refs?.bibleDeleteBtn) {
+      refs.bibleDeleteBtn.setAttribute('aria-expanded', String(isBibleDeleteConfirmOpen));
+    }
+    if (refs?.bibleDeleteConfirm) {
+      refs.bibleDeleteConfirm.setAttribute('aria-hidden', String(!isBibleDeleteConfirmOpen));
     }
   }
 
@@ -4273,9 +4936,13 @@
       refs.bibleSelect.appendChild(new Option(bible.name, bible.id));
     }
     refs.bibleSelect.value = settingsState.activeBibleId || '';
+    refs.bibleSelectCtrl?.refresh();
     const hasActive = Boolean(settingsState.activeBibleId);
     refs.bibleEditBtn.disabled = !hasActive;
     refs.bibleDeleteBtn.disabled = !hasActive;
+    if (!hasActive) {
+      setBibleDeleteConfirmOpen(false);
+    }
     const active = settingsState.showBibles.find((b) => b.id === settingsState.activeBibleId) || null;
     activeBibleRecord = active;
     updateWrapNudge(activeVideo);
@@ -4496,6 +5163,7 @@
         refs.ankiDeckSelect.appendChild(new Option(name, name));
       }
       refs.ankiDeckSelect.value = savedDeck;
+      refs.ankiDeckSelectCtrl?.refresh();
     }
     renderDrawerAnkiDeckPreview();
   }
@@ -4915,6 +5583,8 @@
     if (isSettingsOpen) {
       refreshSettingsSheet();
     } else {
+      closeAllStyledSelects();
+      setBibleDeleteConfirmOpen(false);
       closeSettingsBibleEditor();
       if (isOpen) focusInput();
     }
@@ -5019,12 +5689,16 @@
 
     if (!target || hostEl.parentNode === target) return;
 
-    const prevScrollTop = refs.body.scrollTop;
+    const prevBodyScrollTop = refs.body.scrollTop;
+    const prevChatScrollTop = refs.chatZone ? refs.chatZone.scrollTop : 0;
     const wasFocused = shadow.activeElement === refs.input;
 
     target.appendChild(hostEl);
 
-    refs.body.scrollTop = prevScrollTop;
+    refs.body.scrollTop = prevBodyScrollTop;
+    if (refs.chatZone) {
+      refs.chatZone.scrollTop = prevChatScrollTop;
+    }
     if (wasFocused && isOpen) {
       focusInput();
     }
@@ -5073,8 +5747,16 @@
   }
 
   function scrollToBottom() {
-    if (!refs?.body) return;
-    refs.body.scrollTop = refs.body.scrollHeight;
+    const applyScroll = () => {
+      if (refs?.chatZone) {
+        refs.chatZone.scrollTop = refs.chatZone.scrollHeight;
+      }
+      if (refs?.body) {
+        refs.body.scrollTop = refs.body.scrollHeight;
+      }
+    };
+    applyScroll();
+    requestAnimationFrame(applyScroll);
   }
 
   function appendInlineMarkdown(parent, rawText) {
@@ -5169,6 +5851,11 @@
       role === 'user' ? 'You' : role === 'error' ? 'Watch Buddy · Error' : 'Watch Buddy';
 
     if (role === 'assistant') {
+      episodeAssistantReplies.push({
+        focusSpan: String(options.focusSpan || '').trim(),
+        fullLine: String(options.fullLine || '').trim(),
+        replyText: String(text || '').trim()
+      });
       const head = document.createElement('div');
       head.className = 'wb-msg-head';
 
@@ -5359,6 +6046,27 @@
             timestamp: sentTimestamp,
             displayQuestion: text
           });
+          if (sentFocus && Store?.enrichUnsyncedSavedItem) {
+            const cachedLemma = isSingleWordText(sentFocus)
+              ? dictCache.get(sentFocus.toLowerCase())?.entries?.[0]?.lemma || ''
+              : '';
+            Store.enrichUnsyncedSavedItem({
+              focusSpan: sentFocus,
+              lemma: cachedLemma,
+              aiNote: response.reply,
+              sentence: sentFullLine
+            })
+              .then((enrichRes) => {
+                if (enrichRes?.updated) {
+                  refreshSavedItemsCache();
+                } else {
+                  syncAllBookmarkButtons();
+                }
+              })
+              .catch(() => {});
+          } else {
+            syncAllBookmarkButtons();
+          }
         }
       );
     } catch {
@@ -5524,11 +6232,15 @@
   }
 
   function resetChat() {
+    episodeAssistantReplies = [];
     if (refs?.messages) {
       refs.messages.replaceChildren();
     }
     if (refs?.body) {
       refs.body.scrollTop = 0;
+    }
+    if (refs?.chatZone) {
+      refs.chatZone.scrollTop = 0;
     }
     try {
       chrome.runtime?.sendMessage?.({ type: 'GEMINI_RESET_SESSION', tabUrl: location.href });
@@ -5721,7 +6433,13 @@
         return;
       }
       if (isSettingsOpen) {
-        setSettingsOpen(false);
+        if (styledSelectControllers.some((c) => c.isOpen())) {
+          closeAllStyledSelects();
+        } else if (isBibleDeleteConfirmOpen) {
+          setBibleDeleteConfirmOpen(false);
+        } else {
+          setSettingsOpen(false);
+        }
         return;
       }
       if (pendingAnkiDeleteItemIds.length > 0) {

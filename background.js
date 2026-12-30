@@ -967,8 +967,8 @@ function buildAnkiCardTemplates(showSentenceOnFront = true, enableTts = true) {
     `{{/ShortDef}}`;
 
   const detailsInner =
-    `{{#Definition}}<div class="wb-section"><div class="wb-label">Definition</div><div class="wb-def">{{Definition}}</div></div>{{/Definition}}` +
-    `{{#AINote}}<div class="wb-section"><div class="wb-label">Watch Buddy Note</div><div class="wb-ai-note">{{AINote}}</div></div>{{/AINote}}`;
+    `{{#AINote}}<div class="wb-section"><div class="wb-label">Watch Buddy Note</div><div class="wb-ai-note">{{AINote}}</div></div>{{/AINote}}` +
+    `{{#Definition}}<div class="wb-section"><div class="wb-label">Definition</div><div class="wb-def">{{Definition}}</div></div>{{/Definition}}`;
 
   const backDetails =
     `{{#Definition}}<details class="wb-details"><summary>Breakdown &amp; Grammar</summary>${detailsInner}</details>{{/Definition}}` +
@@ -985,7 +985,6 @@ function buildAnkiCardTemplates(showSentenceOnFront = true, enableTts = true) {
     const front =
       `<div class="wb-card">` +
       `<div class="wb-target">{{Target}}</div>` +
-      ttsBlock +
       `{{#Sentence}}<div class="wb-sentence">{{Sentence}}</div>{{/Sentence}}` +
       `</div>`;
 
@@ -994,6 +993,7 @@ function buildAnkiCardTemplates(showSentenceOnFront = true, enableTts = true) {
       `<div class="wb-card">` +
       `<hr id="answer">` +
       answerBlock +
+      ttsBlock +
       backDetails +
       footer +
       `</div>`;
@@ -1001,12 +1001,13 @@ function buildAnkiCardTemplates(showSentenceOnFront = true, enableTts = true) {
     return [{ Name: 'Card 1', Front: front, Back: back }];
   }
 
-  const front = `<div class="wb-card"><div class="wb-target">{{Target}}</div>${ttsBlock}</div>`;
+  const front = `<div class="wb-card"><div class="wb-target">{{Target}}</div></div>`;
   const back =
     `<div class="wb-card">` +
     `<div class="wb-target">{{Target}}</div>` +
     `<hr id="answer">` +
     answerBlock +
+    ttsBlock +
     `{{#Sentence}}<div class="wb-sentence wb-sentence-back">{{Sentence}}</div>{{/Sentence}}` +
     backDetails +
     footer +
@@ -1133,30 +1134,57 @@ function toCleanTtsText(str) {
     .trim();
 }
 
+function shouldIncludeDefinitionBreakdown(item, shortDefText) {
+  if (!item) return false;
+  const rawDef = String(item.definition || '').trim();
+  const rawForm = String(item.formNote || '').trim();
+  if (item.type !== 'word') {
+    return Boolean(rawDef || rawForm);
+  }
+  if (rawForm) return true;
+  const defLines = rawDef
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (defLines.length >= 2) return true;
+  if (defLines.length === 1 && !String(shortDefText || '').trim()) return true;
+  return false;
+}
+
 function buildAnkiNotePayload(item, ankiSettings, targetDeck, forceAdd = false) {
   const targetText = String(item.baseForm || item.target || '').trim();
   const rawSentence = String(item.sentence || '').trim();
   const sentenceField = rawSentence && rawSentence !== targetText ? formatPlainToHtml(rawSentence) : '';
-  const shortDefField = escapeHtml(extractShortDef(item));
+  const shortDefText =
+    item.type === 'word'
+      ? extractShortDef(item)
+      : item.type === 'phrase' && item.phraseTranslation && sentenceField
+        ? String(item.phraseTranslation).trim()
+        : '';
+  const shortDefField = escapeHtml(shortDefText);
   const translationField = formatPlainToHtml(item.sentenceTranslation || '');
 
   const defParts = [];
-  if (item.pos || item.formNote) {
-    const metaBits = [];
-    if (item.pos) {
-      metaBits.push(`<span class="wb-pos">${escapeHtml(item.pos)}</span>`);
-    }
-    if (item.formNote) {
-      let formText = `Form here: ${escapeHtml(item.formNote)}`;
-      if (item.target && item.baseForm && item.target !== item.baseForm) {
-        formText += ` (<strong>${escapeHtml(item.target)}</strong>)`;
+  if (shouldIncludeDefinitionBreakdown(item, shortDefText)) {
+    if (item.pos || item.formNote) {
+      const metaBits = [];
+      if (item.pos) {
+        metaBits.push(`<span class="wb-pos">${escapeHtml(item.pos)}</span>`);
       }
-      metaBits.push(`<span><em>${formText}</em></span>`);
+      if (item.formNote) {
+        let formText = `Form here: ${escapeHtml(item.formNote)}`;
+        if (item.target && item.baseForm && item.target !== item.baseForm) {
+          formText += ` (<strong>${escapeHtml(item.target)}</strong>)`;
+        }
+        metaBits.push(`<span><em>${formText}</em></span>`);
+      }
+      defParts.push(`<div class="wb-def-meta">${metaBits.join(' ')}</div>`);
     }
-    defParts.push(`<div class="wb-def-meta">${metaBits.join(' ')}</div>`);
-  }
-  if (item.definition) {
-    defParts.push(formatPlainToHtml(item.definition));
+    if (item.definition) {
+      defParts.push(formatPlainToHtml(item.definition));
+    }
   }
   const defField = defParts.join('');
 
@@ -1259,6 +1287,15 @@ async function handleAnkiCheck(message) {
     ankiInvoke('modelNames', {}, url)
   ]);
 
+  const modelName = String(settings?.modelName || 'WatchBuddy').trim() || 'WatchBuddy';
+  if (Array.isArray(models) && models.includes(modelName)) {
+    try {
+      await ensureAnkiModel({ ...settings, url });
+    } catch {
+      // Keep connectivity check green even if template refresh fails.
+    }
+  }
+
   return {
     ok: true,
     version,
@@ -1322,13 +1359,27 @@ async function ensureAnkiModel(ankiSettings) {
       }
     }
 
+    let templateName = 'Card 1';
+    try {
+      const existingTemplates = await ankiInvoke('modelTemplates', { modelName }, ankiSettings.url);
+      const keys =
+        existingTemplates && typeof existingTemplates === 'object'
+          ? Object.keys(existingTemplates)
+          : [];
+      if (keys.length > 0) {
+        templateName = keys[0];
+      }
+    } catch {
+      templateName = 'Card 1';
+    }
+
     await ankiInvoke(
       'updateModelTemplates',
       {
         model: {
           name: modelName,
           templates: {
-            'Card 1': {
+            [templateName]: {
               Front: cardTemplates[0].Front,
               Back: cardTemplates[0].Back
             }
@@ -1700,7 +1751,23 @@ async function handleAnkiSyncItems(message) {
 
   for (const item of queue) {
     const targetDeck = Store.resolveAnkiTargetDeck(ankiSettings, item.source);
-    const note = buildAnkiNotePayload(item, ankiSettings, targetDeck, forceAdd);
+    let itemForPayload = item;
+    if (
+      item.type === 'phrase' &&
+      !item.phraseTranslation &&
+      item.sentence &&
+      normalizeAnkiText(item.target) !== normalizeAnkiText(item.sentence)
+    ) {
+      try {
+        const phraseRes = await fetchFallbackTranslation(item.target, 'ru', 'en');
+        if (phraseRes?.ok && phraseRes.translation) {
+          itemForPayload = { ...item, phraseTranslation: phraseRes.translation };
+        }
+      } catch {
+        // Leave phraseTranslation empty if fallback translation fails.
+      }
+    }
+    const note = buildAnkiNotePayload(itemForPayload, ankiSettings, targetDeck, forceAdd);
     const normTarget = normalizeAnkiText(item.baseForm || item.target);
 
     try {
@@ -1916,4 +1983,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   return false;
+});
+
+chrome.runtime?.onInstalled?.addListener(() => {
+  (async () => {
+    try {
+      const settings = await Store.getAnkiSettings();
+      const modelName = String(settings?.modelName || 'WatchBuddy').trim() || 'WatchBuddy';
+      const models = await ankiInvoke('modelNames', {}, settings.url);
+      if (Array.isArray(models) && models.includes(modelName)) {
+        await ensureAnkiModel(settings);
+      }
+    } catch {
+      // Silently ignore if Anki Desktop is closed during install/reload.
+    }
+  })();
 });

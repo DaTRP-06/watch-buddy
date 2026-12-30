@@ -30,7 +30,11 @@
   const bibleSelect = document.getElementById('bible-select');
   const bibleNewBtn = document.getElementById('bible-new-btn');
   const bibleEditBtn = document.getElementById('bible-edit-btn');
+  const bibleDeleteWrap = document.getElementById('bible-delete-wrap');
   const bibleDeleteBtn = document.getElementById('bible-delete-btn');
+  const bibleDeleteConfirm = document.getElementById('bible-delete-confirm');
+  const bibleDeleteCancel = document.getElementById('bible-delete-cancel');
+  const bibleDeleteYes = document.getElementById('bible-delete-yes');
   const bibleEditor = document.getElementById('bible-editor');
   const bibleNameInput = document.getElementById('bible-name-input');
   const bibleEpisodeInput = document.getElementById('bible-episode-input');
@@ -82,6 +86,8 @@
   const ankiSyncBanner = document.getElementById('anki-sync-banner');
   const syncBackdrop = document.getElementById('sync-backdrop');
   const syncModal = document.getElementById('sync-modal');
+  const syncInner = syncModal ? syncModal.querySelector('.sync-inner') : null;
+  const syncSeam = document.getElementById('sync-seam');
   const syncCloseBtn = document.getElementById('sync-close-btn');
   const syncConfirmMsg = document.getElementById('sync-confirm-msg');
   const syncConfirmMeta = document.getElementById('sync-confirm-meta');
@@ -89,6 +95,8 @@
   const syncConfirmYes = document.getElementById('sync-confirm-yes');
   const ankiDeleteBackdrop = document.getElementById('anki-delete-backdrop');
   const ankiDeleteModal = document.getElementById('anki-delete-modal');
+  const ankiDeleteInner = ankiDeleteModal ? ankiDeleteModal.querySelector('.anki-delete-inner') : null;
+  const ankiDeleteSeam = document.getElementById('anki-delete-seam');
   const ankiDeleteCloseBtn = document.getElementById('anki-delete-close-btn');
   const ankiDeleteMsg = document.getElementById('anki-delete-msg');
   const ankiDeleteCancel = document.getElementById('anki-delete-cancel');
@@ -96,6 +104,7 @@
   const ankiBatchDrawer = document.getElementById('anki-batch-drawer');
   const batchDeleteAnkiBtn = document.getElementById('batch-delete-anki-btn');
   const batchSendAnkiBtn = document.getElementById('batch-send-anki-btn');
+  const vaultBatchBinBtn = document.getElementById('vault-batch-bin-btn');
 
   const CHEVRON_SVG =
     '<svg class="vault-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
@@ -125,14 +134,153 @@
   let isConfirmingClear = false;
   const expandedIds = new Set();
   let editingBibleId = null; // null = closed, '' = creating new, string = editing id
+  let isBibleDeleteConfirmOpen = false;
+  const styledSelectControllers = [];
+
+  function closeAllStyledSelects(exceptCtrl = null) {
+    for (const ctrl of styledSelectControllers) {
+      if (ctrl !== exceptCtrl && ctrl.isOpen()) {
+        ctrl.setOpen(false);
+      }
+    }
+  }
+
+  function enhanceStyledSelect(selectEl) {
+    if (!selectEl || !selectEl.parentNode) return null;
+    const ariaLabel = selectEl.getAttribute('aria-label') || '';
+    const wrap = document.createElement('div');
+    wrap.className = 'styled-select-wrap';
+
+    const box = document.createElement('div');
+    box.className = 'styled-select-box';
+
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = 'styled-select-trigger';
+    trigger.setAttribute('aria-haspopup', 'listbox');
+    trigger.setAttribute('aria-expanded', 'false');
+    if (ariaLabel) trigger.setAttribute('aria-label', ariaLabel);
+
+    const labelSpan = document.createElement('span');
+    labelSpan.className = 'styled-select-label';
+
+    const chevronWrap = document.createElement('span');
+    chevronWrap.className = 'styled-select-chevron';
+    chevronWrap.innerHTML =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+
+    trigger.append(labelSpan, chevronWrap);
+
+    const list = document.createElement('div');
+    list.className = 'styled-select-list';
+    list.setAttribute('role', 'listbox');
+    if (ariaLabel) list.setAttribute('aria-label', ariaLabel);
+
+    let openState = false;
+
+    const refresh = () => {
+      const options = Array.from(selectEl.options || []);
+      const currentValue = selectEl.value;
+      const selectedOpt =
+        options.find((opt) => opt.value === currentValue) || options[0] || null;
+      labelSpan.textContent = selectedOpt ? selectedOpt.textContent || '' : '';
+      labelSpan.classList.toggle(
+        'placeholder',
+        Boolean(selectedOpt && selectedOpt.value === '' && /select/i.test(selectedOpt.textContent || ''))
+      );
+
+      list.replaceChildren();
+      for (const opt of options) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'styled-select-option';
+        btn.setAttribute('role', 'option');
+        const isSelected = opt.value === currentValue;
+        btn.classList.toggle('selected', isSelected);
+        btn.setAttribute('aria-selected', String(isSelected));
+        btn.disabled = Boolean(opt.disabled);
+
+        const dot = document.createElement('span');
+        dot.className = 'context-item-dot';
+        const text = document.createElement('span');
+        text.className = 'styled-select-option-text';
+        text.textContent = opt.textContent || '';
+
+        btn.append(dot, text);
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (selectEl.value !== opt.value) {
+            selectEl.value = opt.value;
+            selectEl.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+          setOpen(false);
+          refresh();
+        });
+        list.appendChild(btn);
+      }
+    };
+
+    const setOpen = (next) => {
+      openState = Boolean(next);
+      if (openState) {
+        closeAllStyledSelects(ctrl);
+        if (typeof setBibleDeleteConfirmOpen === 'function') {
+          setBibleDeleteConfirmOpen(false);
+        }
+        refresh();
+      }
+      box.classList.toggle('open', openState);
+      trigger.setAttribute('aria-expanded', String(openState));
+      if (openState) {
+        const trigRect = trigger.getBoundingClientRect();
+        const needed = Math.min(130, (selectEl.options?.length || 1) * 30 + 12);
+        const overflow = trigRect.bottom + needed - window.innerHeight;
+        if (overflow > 0) {
+          window.scrollBy({ top: overflow, behavior: 'smooth' });
+        }
+      }
+    };
+
+    trigger.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setOpen(!openState);
+    });
+
+    const ctrl = {
+      wrap,
+      refresh,
+      setOpen,
+      isOpen: () => openState
+    };
+    styledSelectControllers.push(ctrl);
+
+    selectEl.parentNode.insertBefore(wrap, selectEl);
+    selectEl.hidden = true;
+    box.append(trigger, list);
+    wrap.append(selectEl, box);
+    refresh();
+    return ctrl;
+  }
+
+  const modelSelectCtrl = enhanceStyledSelect(modelSelect);
+  const bibleSelectCtrl = enhanceStyledSelect(bibleSelect);
+  const ankiDeckSelectCtrl = enhanceStyledSelect(ankiDeckSelect);
   let keyStatusTimer = null;
   let ankiSettings = { ...Store.DEFAULT_ANKI_SETTINGS };
   let ankiDecks = [];
   let isCheckingAnki = false;
   let isSyncingAnki = false;
   let isSyncConfirmOpen = false;
+  let isSyncConfirmAnchored = false;
+  let activeSyncTriggerEl = null;
+  let syncCloseTimer = null;
   let pendingSyncItemIds = null; // null = sync all unsynced, array = selected batch
   let pendingAnkiDeleteItemIds = [];
+  let isAnkiDeleteAnchored = false;
+  let activeAnkiDeleteTriggerEl = null;
+  let suppressScrollClose = false;
+  let ankiDeleteCloseTimer = null;
+  let selectedBatchIds = [];
   let selectedBatchUnsyncedIds = [];
   let selectedBatchSyncedIds = [];
   let ankiBannerTimer = null;
@@ -253,6 +401,7 @@
         ankiDeckSelect.appendChild(new Option(name, name));
       }
       ankiDeckSelect.value = savedDeck;
+      ankiDeckSelectCtrl?.refresh();
     }
     renderAnkiDeckPreview();
     renderAnkiSyncButton();
@@ -328,13 +477,40 @@
     if (!ankiBatchDrawer || !batchDeleteAnkiBtn || !batchSendAnkiBtn) return;
     const isSavedActive = activeTab === 'saved';
     const selected = isSavedActive ? filteredItems.filter((item) => expandedIds.has(item.id)) : [];
+    selectedBatchIds = selected.map((i) => i.id);
     selectedBatchSyncedIds = selected.filter((i) => i.syncedToAnki).map((i) => i.id);
     selectedBatchUnsyncedIds = selected.filter((i) => !i.syncedToAnki).map((i) => i.id);
+
+    if (vaultBatchBinBtn) {
+      const showBinBtn = isSavedActive && selected.length >= 2;
+      vaultBatchBinBtn.hidden = !showBinBtn;
+      if (showBinBtn) {
+        vaultBatchBinBtn.title = `Send ${selected.length} selected to Recycle Bin`;
+        vaultBatchBinBtn.setAttribute('aria-label', vaultBatchBinBtn.title);
+      }
+    }
 
     const showBar =
       isSavedActive &&
       selected.length >= 2 &&
       (selectedBatchSyncedIds.length > 0 || selectedBatchUnsyncedIds.length > 0);
+
+    if (
+      !showBar &&
+      isAnkiDeleteAnchored &&
+      pendingAnkiDeleteItemIds.length > 0 &&
+      activeAnkiDeleteTriggerEl === batchDeleteAnkiBtn
+    ) {
+      setAnkiDeleteOpen(null);
+    }
+    if (
+      !showBar &&
+      isSyncConfirmAnchored &&
+      isSyncConfirmOpen &&
+      activeSyncTriggerEl === batchSendAnkiBtn
+    ) {
+      setSyncConfirmOpen(false);
+    }
 
     batchDeleteAnkiBtn.hidden = selectedBatchSyncedIds.length === 0;
     batchDeleteAnkiBtn.disabled = isSyncingAnki;
@@ -449,9 +625,23 @@
   function renderModelControls() {
     const isCustom = state.modelPreset === Store.CUSTOM_MODEL_SENTINEL;
     modelSelect.value = isCustom ? Store.CUSTOM_MODEL_SENTINEL : state.modelPreset;
+    modelSelectCtrl?.refresh();
     customModelRow.hidden = !isCustom;
     if (document.activeElement !== customModelInput) {
       customModelInput.value = state.customModel;
+    }
+  }
+
+  function setBibleDeleteConfirmOpen(open) {
+    isBibleDeleteConfirmOpen = Boolean(open);
+    if (bibleDeleteWrap) {
+      bibleDeleteWrap.classList.toggle('delete-confirm-open', isBibleDeleteConfirmOpen);
+    }
+    if (bibleDeleteBtn) {
+      bibleDeleteBtn.setAttribute('aria-expanded', String(isBibleDeleteConfirmOpen));
+    }
+    if (bibleDeleteConfirm) {
+      bibleDeleteConfirm.setAttribute('aria-hidden', String(!isBibleDeleteConfirmOpen));
     }
   }
 
@@ -470,9 +660,13 @@
     }
 
     bibleSelect.value = state.activeBibleId || '';
+    bibleSelectCtrl?.refresh();
     const hasActive = Boolean(state.activeBibleId);
     bibleEditBtn.disabled = !hasActive;
     bibleDeleteBtn.disabled = !hasActive;
+    if (!hasActive) {
+      setBibleDeleteConfirmOpen(false);
+    }
 
     const active = state.showBibles.find((b) => b.id === state.activeBibleId);
     if (active) {
@@ -890,7 +1084,15 @@
         deleteAnkiBtn.disabled = isSyncingAnki;
         deleteAnkiBtn.addEventListener('click', (e) => {
           e.stopPropagation();
-          setAnkiDeleteOpen(item);
+          if (
+            pendingAnkiDeleteItemIds.length > 0 &&
+            isAnkiDeleteAnchored &&
+            activeAnkiDeleteTriggerEl === deleteAnkiBtn
+          ) {
+            setAnkiDeleteOpen(null);
+            return;
+          }
+          setAnkiDeleteOpen(item, { anchored: true, triggerEl: deleteAnkiBtn });
         });
         footerActions.appendChild(deleteAnkiBtn);
       }
@@ -924,7 +1126,18 @@
     vaultSourceTrigger.setAttribute('aria-expanded', String(isVaultSourceOpen));
   }
 
-  function setAnkiDeleteOpen(itemOrItems = null) {
+  function clearAnkiDeleteTriggerState() {
+    if (activeAnkiDeleteTriggerEl) {
+      activeAnkiDeleteTriggerEl.classList.remove('anki-delete-active');
+      activeAnkiDeleteTriggerEl = null;
+    }
+    batchDeleteAnkiBtn?.classList.remove('anki-delete-active');
+    if (ankiDeleteSeam) {
+      ankiDeleteSeam.hidden = true;
+    }
+  }
+
+  function setAnkiDeleteOpen(itemOrItems = null, { anchored = false, triggerEl = null } = {}) {
     const items = Array.isArray(itemOrItems)
       ? itemOrItems.filter((entry) => entry && entry.id)
       : itemOrItems && itemOrItems.id
@@ -933,7 +1146,14 @@
     pendingAnkiDeleteItemIds = items.map((entry) => entry.id);
     const isOpenNow = pendingAnkiDeleteItemIds.length > 0;
     if (!ankiDeleteModal || !ankiDeleteBackdrop) return;
+
+    if (ankiDeleteCloseTimer) {
+      clearTimeout(ankiDeleteCloseTimer);
+      ankiDeleteCloseTimer = null;
+    }
+
     if (isOpenNow) {
+      clearAnkiDeleteTriggerState();
       setVaultSourceOpen(false);
       setTrashOpen(false);
       setSyncConfirmOpen(false);
@@ -948,24 +1168,117 @@
       if (ankiDeleteYes) {
         ankiDeleteYes.disabled = isSyncingAnki;
       }
+
+      isAnkiDeleteAnchored = Boolean(anchored);
+      if (!isAnkiDeleteAnchored) {
+        body.classList.add('trash-open');
+      } else {
+        body.classList.toggle(
+          'trash-open',
+          isTrashOpen || (isSyncConfirmOpen && !isSyncConfirmAnchored)
+        );
+      }
+      ankiDeleteBackdrop.hidden = false;
+      ankiDeleteModal.hidden = false;
+
+      if (isAnkiDeleteAnchored) {
+        const isBatchTrigger = !triggerEl || triggerEl === batchDeleteAnkiBtn;
+        activeAnkiDeleteTriggerEl = isBatchTrigger ? batchDeleteAnkiBtn : triggerEl;
+        ankiDeleteModal.classList.add('anchored');
+        ankiDeleteModal.classList.remove('anchored-open');
+        ankiDeleteModal.style.maxHeight = '0px';
+
+        const targetHeight = (ankiDeleteInner?.scrollHeight || 190) + 4;
+
+        let triggerRect = activeAnkiDeleteTriggerEl.getBoundingClientRect();
+        if (!isBatchTrigger && triggerRect.top < targetHeight + 16) {
+          suppressScrollClose = true;
+          window.scrollBy(0, -(targetHeight + 16 - triggerRect.top));
+          setTimeout(() => {
+            suppressScrollClose = false;
+          }, 100);
+          triggerRect = activeAnkiDeleteTriggerEl.getBoundingClientRect();
+        }
+        const bottomPx = Math.round(window.innerHeight - triggerRect.top);
+        ankiDeleteModal.style.bottom = `${bottomPx}px`;
+        activeAnkiDeleteTriggerEl.classList.add('anki-delete-active');
+        if (ankiDeleteSeam) {
+          ankiDeleteSeam.style.bottom = `${bottomPx}px`;
+          ankiDeleteSeam.style.left = `${Math.round(triggerRect.left + 2)}px`;
+          ankiDeleteSeam.style.width = `${Math.max(0, Math.round(triggerRect.width - 4))}px`;
+          ankiDeleteSeam.hidden = false;
+        }
+
+        void ankiDeleteModal.offsetHeight;
+        ankiDeleteModal.style.maxHeight = `${targetHeight}px`;
+        ankiDeleteModal.classList.add('anchored-open');
+      } else {
+        ankiDeleteModal.style.bottom = '';
+        ankiDeleteModal.style.maxHeight = '';
+        ankiDeleteModal.classList.remove('anchored', 'anchored-open');
+      }
+      return;
     }
-    body.classList.toggle('trash-open', isOpenNow || isSyncConfirmOpen || isTrashOpen);
-    ankiDeleteBackdrop.hidden = !isOpenNow;
-    ankiDeleteModal.hidden = !isOpenNow;
+
+    body.classList.toggle(
+      'trash-open',
+      isTrashOpen || (isSyncConfirmOpen && !isSyncConfirmAnchored)
+    );
+    ankiDeleteBackdrop.hidden = true;
+    if (isAnkiDeleteAnchored) {
+      ankiDeleteModal.style.maxHeight = '0px';
+      ankiDeleteModal.classList.remove('anchored-open');
+      ankiDeleteCloseTimer = setTimeout(() => {
+        ankiDeleteCloseTimer = null;
+        isAnkiDeleteAnchored = false;
+        ankiDeleteModal.classList.remove('anchored');
+        ankiDeleteModal.hidden = true;
+        ankiDeleteModal.style.bottom = '';
+        ankiDeleteModal.style.maxHeight = '';
+        clearAnkiDeleteTriggerState();
+      }, 300);
+    } else {
+      ankiDeleteModal.classList.remove('anchored', 'anchored-open');
+      ankiDeleteModal.style.bottom = '';
+      ankiDeleteModal.style.maxHeight = '';
+      ankiDeleteModal.hidden = true;
+      clearAnkiDeleteTriggerState();
+    }
   }
 
-  async function setSyncConfirmOpen(open, itemIds = null) {
+  function clearSyncTriggerState() {
+    if (activeSyncTriggerEl) {
+      activeSyncTriggerEl.classList.remove('anki-send-active');
+      activeSyncTriggerEl = null;
+    }
+    batchSendAnkiBtn?.classList.remove('anki-send-active');
+    syncBackdrop?.classList.remove('sync-backdrop-transparent');
+    if (syncSeam) {
+      syncSeam.hidden = true;
+    }
+  }
+
+  async function setSyncConfirmOpen(open, itemIds = null, { anchored = false, triggerEl = null } = {}) {
     isSyncConfirmOpen = Boolean(open);
     pendingSyncItemIds =
       isSyncConfirmOpen && Array.isArray(itemIds) && itemIds.length > 0
         ? itemIds.slice()
         : null;
     if (!syncModal || !syncBackdrop) return;
+
+    if (syncCloseTimer) {
+      clearTimeout(syncCloseTimer);
+      syncCloseTimer = null;
+    }
+
     if (isSyncConfirmOpen) {
+      clearSyncTriggerState();
       setVaultSourceOpen(false);
       setTrashOpen(false);
       setAnkiDeleteOpen(null);
       ankiSettings = await Store.getAnkiSettings();
+      if (!isSyncConfirmOpen) return;
+
       const idSet = pendingSyncItemIds ? new Set(pendingSyncItemIds) : null;
       const unsynced = idSet
         ? savedItems.filter((i) => idSet.has(i.id) && !i.syncedToAnki)
@@ -1006,10 +1319,77 @@
       if (syncConfirmYes) {
         syncConfirmYes.disabled = !deckName || total === 0 || isSyncingAnki;
       }
+
+      isSyncConfirmAnchored = Boolean(anchored);
+      if (!isSyncConfirmAnchored) {
+        body.classList.add('trash-open');
+      } else {
+        body.classList.toggle(
+          'trash-open',
+          isTrashOpen || (pendingAnkiDeleteItemIds.length > 0 && !isAnkiDeleteAnchored)
+        );
+      }
+      syncBackdrop.hidden = false;
+      syncModal.hidden = false;
+
+      if (isSyncConfirmAnchored) {
+        activeSyncTriggerEl = triggerEl || batchSendAnkiBtn;
+        syncBackdrop.classList.add('sync-backdrop-transparent');
+        syncModal.classList.add('sync-anchored');
+        syncModal.classList.remove('anchored-open');
+        syncModal.style.maxHeight = '0px';
+
+        const targetHeight = (syncInner?.scrollHeight || 170) + 4;
+        if (activeSyncTriggerEl) {
+          const triggerRect = activeSyncTriggerEl.getBoundingClientRect();
+          const bottomPx = Math.round(window.innerHeight - triggerRect.top);
+          syncModal.style.bottom = `${bottomPx}px`;
+          activeSyncTriggerEl.classList.add('anki-send-active');
+          if (syncSeam) {
+            syncSeam.style.bottom = `${bottomPx}px`;
+            syncSeam.style.left = `${Math.round(triggerRect.left + 2)}px`;
+            syncSeam.style.width = `${Math.max(0, Math.round(triggerRect.width - 4))}px`;
+            syncSeam.hidden = false;
+          }
+        }
+
+        void syncModal.offsetHeight;
+        syncModal.style.maxHeight = `${targetHeight}px`;
+        syncModal.classList.add('anchored-open');
+      } else {
+        syncBackdrop.classList.remove('sync-backdrop-transparent');
+        syncModal.style.bottom = '';
+        syncModal.style.maxHeight = '';
+        syncModal.classList.remove('sync-anchored', 'anchored-open');
+      }
+      return;
     }
-    body.classList.toggle('trash-open', isSyncConfirmOpen || isTrashOpen || pendingAnkiDeleteItemIds.length > 0);
-    syncBackdrop.hidden = !isSyncConfirmOpen;
-    syncModal.hidden = !isSyncConfirmOpen;
+
+    body.classList.toggle(
+      'trash-open',
+      isTrashOpen || (pendingAnkiDeleteItemIds.length > 0 && !isAnkiDeleteAnchored)
+    );
+    syncBackdrop.hidden = true;
+    syncBackdrop.classList.remove('sync-backdrop-transparent');
+    if (isSyncConfirmAnchored) {
+      syncModal.style.maxHeight = '0px';
+      syncModal.classList.remove('anchored-open');
+      syncCloseTimer = setTimeout(() => {
+        syncCloseTimer = null;
+        isSyncConfirmAnchored = false;
+        syncModal.classList.remove('sync-anchored');
+        syncModal.hidden = true;
+        syncModal.style.bottom = '';
+        syncModal.style.maxHeight = '';
+        clearSyncTriggerState();
+      }, 300);
+    } else {
+      syncModal.classList.remove('sync-anchored', 'anchored-open');
+      syncModal.style.bottom = '';
+      syncModal.style.maxHeight = '';
+      syncModal.hidden = true;
+      clearSyncTriggerState();
+    }
   }
 
   function setTrashOpen(open) {
@@ -1199,6 +1579,8 @@
       activeTab = btn.dataset.tab === 'saved' ? 'saved' : 'settings';
       renderTabs();
       if (activeTab === 'saved') {
+        closeAllStyledSelects();
+        setBibleDeleteConfirmOpen(false);
         renderVault();
         verifyPopupAnkiSyncedSilently();
       } else {
@@ -1228,11 +1610,37 @@
     });
   }
   document.addEventListener('click', (e) => {
-    if (!isVaultSourceOpen) return;
-    if (vaultSourceWrap && e.target instanceof Element && vaultSourceWrap.contains(e.target)) {
-      return;
+    if (styledSelectControllers.some((c) => c.isOpen())) {
+      if (!(e.target instanceof Element && e.target.closest('.styled-select-wrap'))) {
+        closeAllStyledSelects();
+      }
     }
-    setVaultSourceOpen(false);
+    if (isVaultSourceOpen) {
+      if (!(vaultSourceWrap && e.target instanceof Element && vaultSourceWrap.contains(e.target))) {
+        setVaultSourceOpen(false);
+      }
+    }
+    if (isBibleDeleteConfirmOpen) {
+      if (!(bibleDeleteWrap && e.target instanceof Element && bibleDeleteWrap.contains(e.target))) {
+        setBibleDeleteConfirmOpen(false);
+      }
+    }
+    if (e.target instanceof Element) {
+      if (
+        pendingAnkiDeleteItemIds.length > 0 &&
+        isAnkiDeleteAnchored &&
+        !e.target.closest('#anki-delete-modal, .vault-delete-anki-btn, #batch-delete-anki-btn')
+      ) {
+        setAnkiDeleteOpen(null);
+      }
+      if (
+        isSyncConfirmOpen &&
+        isSyncConfirmAnchored &&
+        !e.target.closest('#sync-modal, #batch-send-anki-btn')
+      ) {
+        setSyncConfirmOpen(false);
+      }
+    }
   });
 
   if (vaultTrashBtn) {
@@ -1282,6 +1690,16 @@
     if (e.key === 'Escape' && isVaultSourceOpen) {
       e.preventDefault();
       setVaultSourceOpen(false);
+      return;
+    }
+    if (e.key === 'Escape' && styledSelectControllers.some((c) => c.isOpen())) {
+      e.preventDefault();
+      closeAllStyledSelects();
+      return;
+    }
+    if (e.key === 'Escape' && isBibleDeleteConfirmOpen) {
+      e.preventDefault();
+      setBibleDeleteConfirmOpen(false);
     }
   });
   for (const btn of themeButtons) {
@@ -1354,26 +1772,49 @@
   bibleSelect.addEventListener('change', async () => {
     const nextId = bibleSelect.value;
     state.activeBibleId = nextId;
+    setBibleDeleteConfirmOpen(false);
     closeEditor();
     await Store.saveSettings({ activeBibleId: nextId });
     renderBibleControls();
   });
 
-  bibleNewBtn.addEventListener('click', () => openEditor(null));
+  bibleNewBtn.addEventListener('click', () => {
+    setBibleDeleteConfirmOpen(false);
+    openEditor(null);
+  });
 
   bibleEditBtn.addEventListener('click', () => {
+    setBibleDeleteConfirmOpen(false);
     const active = state.showBibles.find((b) => b.id === state.activeBibleId);
     if (active) openEditor(active);
   });
 
-  bibleDeleteBtn.addEventListener('click', async () => {
+  bibleDeleteBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
     const active = state.showBibles.find((b) => b.id === state.activeBibleId);
     if (!active) return;
-    await Store.deleteShowBible(active.id);
-    closeEditor();
-    await refreshFromStorage();
-    setStatus(bibleStatus, `Deleted "${active.name}".`);
+    setBibleDeleteConfirmOpen(!isBibleDeleteConfirmOpen);
   });
+
+  if (bibleDeleteCancel) {
+    bibleDeleteCancel.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setBibleDeleteConfirmOpen(false);
+    });
+  }
+
+  if (bibleDeleteYes) {
+    bibleDeleteYes.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const active = state.showBibles.find((b) => b.id === state.activeBibleId);
+      setBibleDeleteConfirmOpen(false);
+      if (!active) return;
+      await Store.deleteShowBible(active.id);
+      closeEditor();
+      await refreshFromStorage();
+      setStatus(bibleStatus, `Deleted "${active.name}".`);
+    });
+  }
 
   if (bibleUndoWrapBtn) {
     bibleUndoWrapBtn.addEventListener('click', async () => {
@@ -1574,17 +2015,69 @@
       if (ids.length > 0) handleAnkiDelete(ids);
     });
   }
-  if (batchDeleteAnkiBtn) {
-    batchDeleteAnkiBtn.addEventListener('click', () => {
-      if (selectedBatchSyncedIds.length === 0) return;
-      const selected = savedItems.filter((i) => selectedBatchSyncedIds.includes(i.id));
-      if (selected.length > 0) setAnkiDeleteOpen(selected);
+  if (vaultBatchBinBtn) {
+    vaultBatchBinBtn.addEventListener('click', async () => {
+      if (selectedBatchIds.length === 0 || !Store.removeSavedItems) return;
+      const ids = selectedBatchIds.slice();
+      setAnkiDeleteOpen(null);
+      const res = await Store.removeSavedItems(ids, { moveToTrash: true });
+      for (const id of ids) {
+        expandedIds.delete(id);
+      }
+      await refreshSavedItems();
+      if (res?.removedCount > 0) {
+        const noun = res.removedCount === 1 ? 'item' : 'items';
+        showAnkiBanner(`Moved ${res.removedCount} ${noun} to Recycle Bin.`, 'ok');
+      }
     });
   }
+  if (batchDeleteAnkiBtn) {
+    batchDeleteAnkiBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (
+        pendingAnkiDeleteItemIds.length > 0 &&
+        isAnkiDeleteAnchored &&
+        activeAnkiDeleteTriggerEl === batchDeleteAnkiBtn
+      ) {
+        setAnkiDeleteOpen(null);
+        return;
+      }
+      if (selectedBatchSyncedIds.length === 0) return;
+      const selected = savedItems.filter((i) => selectedBatchSyncedIds.includes(i.id));
+      if (selected.length > 0) {
+        setAnkiDeleteOpen(selected, { anchored: true, triggerEl: batchDeleteAnkiBtn });
+      }
+    });
+  }
+  const closeCardAnchoredOnScroll = () => {
+    if (
+      !suppressScrollClose &&
+      pendingAnkiDeleteItemIds.length > 0 &&
+      isAnkiDeleteAnchored &&
+      activeAnkiDeleteTriggerEl &&
+      activeAnkiDeleteTriggerEl !== batchDeleteAnkiBtn
+    ) {
+      setAnkiDeleteOpen(null);
+    }
+  };
+  if (vaultList) vaultList.addEventListener('scroll', closeCardAnchoredOnScroll);
+  window.addEventListener('scroll', closeCardAnchoredOnScroll, { passive: true });
   if (batchSendAnkiBtn) {
-    batchSendAnkiBtn.addEventListener('click', () => {
+    batchSendAnkiBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (
+        isSyncConfirmOpen &&
+        isSyncConfirmAnchored &&
+        activeSyncTriggerEl === batchSendAnkiBtn
+      ) {
+        setSyncConfirmOpen(false);
+        return;
+      }
       if (selectedBatchUnsyncedIds.length === 0) return;
-      setSyncConfirmOpen(true, selectedBatchUnsyncedIds.slice());
+      setSyncConfirmOpen(true, selectedBatchUnsyncedIds.slice(), {
+        anchored: true,
+        triggerEl: batchSendAnkiBtn
+      });
     });
   }
 

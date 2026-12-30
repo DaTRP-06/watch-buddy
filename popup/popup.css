@@ -255,6 +255,180 @@ kbd {
   display: none;
 }
 
+.styled-select-wrap {
+  position: relative;
+  width: 100%;
+  height: 30px;
+}
+
+.styled-select-box {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 15;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-drawer);
+  overflow: hidden;
+  transition: border-color 140ms ease, box-shadow 180ms ease, background-color 160ms ease;
+}
+
+.styled-select-box:hover {
+  border-color: var(--accent);
+}
+
+.styled-select-box.open {
+  z-index: 30;
+  border-color: var(--accent);
+  background: var(--bg-card);
+  box-shadow: 0 0 0 1px var(--accent), 0 10px 22px rgba(0, 0, 0, 0.25);
+}
+
+.styled-select-trigger {
+  appearance: none;
+  width: 100%;
+  height: 28px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+
+.styled-select-trigger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.styled-select-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.styled-select-label.placeholder {
+  color: var(--text-secondary);
+}
+
+.styled-select-chevron {
+  flex-shrink: 0;
+  width: 13px;
+  height: 13px;
+  color: var(--text-secondary);
+  transition: transform 180ms ease, color 140ms ease;
+}
+
+.styled-select-box.open .styled-select-chevron {
+  transform: rotate(180deg);
+  color: var(--accent);
+}
+
+.styled-select-list {
+  max-height: 0;
+  padding: 0 3px;
+  opacity: 0;
+  overflow: hidden;
+  border-top: 1px solid transparent;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition:
+    max-height 200ms cubic-bezier(0.4, 0, 0.2, 1),
+    padding 200ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 120ms ease,
+    border-top-color 140ms ease;
+}
+
+.styled-select-box.open .styled-select-list {
+  max-height: 124px;
+  padding: 3px;
+  opacity: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  border-top-color: var(--border);
+  transition:
+    max-height 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease,
+    border-top-color 140ms ease;
+}
+
+.styled-select-list::-webkit-scrollbar {
+  width: 5px;
+}
+
+.styled-select-list::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.styled-select-list::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 4px 0;
+}
+
+.styled-select-list::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 999px;
+}
+
+.styled-select-list::-webkit-scrollbar-thumb:hover {
+  background: var(--accent);
+}
+
+.styled-select-option {
+  flex-shrink: 0;
+  appearance: none;
+  width: 100%;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  text-align: left;
+  padding: 5px 7px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.styled-select-option:hover {
+  background: rgba(128, 128, 128, 0.1);
+}
+
+.styled-select-option.selected {
+  background: var(--token-highlight-bg);
+  color: var(--token-highlight-text);
+}
+
+.styled-select-option.selected .context-item-dot {
+  background: var(--accent);
+}
+
+.styled-select-option-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .text-input,
 .select-input,
 .textarea-input {
@@ -362,6 +536,126 @@ kbd {
   border-color: var(--danger);
   background: var(--danger-bg);
   color: var(--danger);
+}
+
+.bible-delete-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  flex-shrink: 0;
+}
+
+.bible-delete-wrap > .action-btn-danger {
+  box-sizing: border-box;
+  width: 68px;
+  position: relative;
+  z-index: 2;
+  text-align: center;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease,
+    border-radius 120ms ease;
+}
+
+.bible-delete-wrap.delete-confirm-open > .action-btn-danger {
+  border: 2px solid #EF4444;
+  border-bottom: 0;
+  border-radius: 7px 7px 0 0;
+  background: var(--bg-card);
+  color: #EF4444;
+  padding: 5px 8px 7px;
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+
+.bible-delete-wrap.delete-confirm-open > .action-btn-danger:hover:not(:disabled) {
+  background: var(--bg-card);
+  border-color: #EF4444;
+  color: #EF4444;
+}
+
+.bible-delete-confirm {
+  position: absolute;
+  top: calc(100% - 2px);
+  left: 0;
+  z-index: 20;
+  box-sizing: border-box;
+  width: 68px;
+  max-height: 0;
+  opacity: 0;
+  pointer-events: none;
+  overflow: hidden;
+  padding: 0 5px;
+  border-radius: 0 9px 9px 9px;
+  background: var(--bg-card);
+  border: 2px solid #EF4444;
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.26);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  transition:
+    width 160ms cubic-bezier(0.22, 1, 0.36, 1) 0ms,
+    max-height 150ms cubic-bezier(0.22, 1, 0.36, 1) 110ms,
+    padding-top 150ms cubic-bezier(0.22, 1, 0.36, 1) 110ms,
+    padding-bottom 150ms cubic-bezier(0.22, 1, 0.36, 1) 110ms,
+    opacity 90ms ease 180ms;
+}
+
+.bible-delete-wrap.delete-confirm-open .bible-delete-confirm {
+  width: 140px;
+  max-height: 44px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  opacity: 1;
+  pointer-events: auto;
+  transition:
+    max-height 200ms cubic-bezier(0.22, 1, 0.36, 1) 0ms,
+    padding-top 200ms cubic-bezier(0.22, 1, 0.36, 1) 0ms,
+    padding-bottom 200ms cubic-bezier(0.22, 1, 0.36, 1) 0ms,
+    width 200ms cubic-bezier(0.22, 1, 0.36, 1) 180ms,
+    opacity 100ms ease 0ms;
+}
+
+.bible-delete-cancel,
+.bible-delete-yes {
+  appearance: none;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  border-radius: 6px;
+  padding: 5px 0;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease;
+}
+
+.bible-delete-cancel {
+  width: 56px;
+  border: 1px solid var(--border);
+  background: var(--bg-drawer);
+  color: var(--text-primary);
+}
+
+.bible-delete-cancel:hover {
+  border-color: var(--accent);
+}
+
+.bible-delete-yes {
+  width: 60px;
+  border: 1px solid #EF4444;
+  background: #EF4444;
+  color: #FFFFFF;
+}
+
+.bible-delete-yes:hover {
+  background: #DC2626;
+  border-color: #DC2626;
 }
 
 .status-text {
@@ -990,8 +1284,45 @@ body.trash-open {
   display: none;
 }
 
-.vault-trash-btn {
+.vault-filter-right {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.vault-bin-btn {
+  appearance: none;
+  flex-shrink: 0;
+  border: 1px solid rgba(239, 68, 68, 0.38);
+  border-radius: 999px;
+  height: 22px;
+  padding: 0 9px;
+  background: rgba(239, 68, 68, 0.08);
+  color: var(--danger);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.vault-bin-btn[hidden] {
+  display: none;
+}
+
+.vault-bin-btn:hover {
+  border-color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.vault-trash-btn {
   flex-shrink: 0;
   appearance: none;
   border: 1px solid var(--border);
@@ -1505,6 +1836,21 @@ body[data-theme="paper"] .anki-badge-dark {
   cursor: wait;
 }
 
+.vault-delete-anki-btn.anki-delete-active,
+.vault-delete-anki-btn.anki-delete-active:hover:not(:disabled) {
+  border: 2px solid #EF4444;
+  border-top: 0;
+  border-radius: 0 0 7px 7px;
+  padding: 4px 7px 2px;
+  background: #17171C;
+  color: #EF4444;
+}
+
+body[data-theme="paper"] .vault-delete-anki-btn.anki-delete-active,
+body[data-theme="paper"] .vault-delete-anki-btn.anki-delete-active:hover:not(:disabled) {
+  background: #E2DCD1;
+}
+
 .action-btn-danger-solid {
   background: #DC2626;
   border-color: #DC2626;
@@ -1558,6 +1904,16 @@ body[data-theme="paper"] .sync-backdrop {
   background: rgba(28, 25, 23, 0.28);
 }
 
+#anki-delete-backdrop,
+body[data-theme="paper"] #anki-delete-backdrop,
+.sync-backdrop.sync-backdrop-transparent,
+body[data-theme="paper"] .sync-backdrop.sync-backdrop-transparent {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  pointer-events: none;
+}
+
 .sync-modal {
   position: fixed;
   top: 50%;
@@ -1598,6 +1954,92 @@ body[data-theme="paper"] .sync-backdrop {
 
 .sync-meta.warn {
   color: var(--danger);
+}
+
+.anki-delete-inner,
+.sync-inner {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  flex-shrink: 0;
+}
+
+.sync-modal.anchored,
+.sync-modal.sync-anchored {
+  top: auto;
+  bottom: 37px;
+  left: 10px;
+  right: 10px;
+  transform: none;
+  justify-content: flex-end;
+  border: 2px solid #EF4444;
+  border-radius: 12px;
+  box-shadow: 0 -10px 28px rgba(0, 0, 0, 0.32);
+  max-height: 0;
+  opacity: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 46;
+  transition:
+    max-height 280ms cubic-bezier(0.22, 1, 0.36, 1) 0ms,
+    opacity 120ms ease 160ms;
+}
+
+.sync-modal.sync-anchored {
+  border-color: #179CDE;
+}
+
+.sync-modal.anchored.anchored-open,
+.sync-modal.sync-anchored.anchored-open {
+  opacity: 1;
+  pointer-events: auto;
+  transition:
+    max-height 380ms cubic-bezier(0.22, 1, 0.36, 1) 0ms,
+    opacity 140ms ease 0ms;
+}
+
+.anki-delete-seam,
+.sync-seam {
+  position: fixed;
+  height: 2px;
+  background: var(--bg-drawer);
+  z-index: 47;
+  pointer-events: none;
+}
+
+.anki-delete-seam[hidden],
+.sync-seam[hidden] {
+  display: none;
+}
+
+.batch-delete-btn.anki-delete-active,
+.batch-delete-btn.anki-delete-active:hover:not(:disabled) {
+  border: 2px solid #EF4444;
+  border-top: 0;
+  border-radius: 0 0 7px 7px;
+  background: #17171C;
+  color: #EF4444;
+  box-shadow: none;
+}
+
+body[data-theme="paper"] .batch-delete-btn.anki-delete-active,
+body[data-theme="paper"] .batch-delete-btn.anki-delete-active:hover:not(:disabled) {
+  background: #E2DCD1;
+}
+
+.batch-send-btn.anki-send-active,
+.batch-send-btn.anki-send-active:hover:not(:disabled) {
+  border: 2px solid #179CDE;
+  border-top: 0;
+  border-radius: 0 0 7px 7px;
+  background: #17171C;
+  color: #179CDE;
+  box-shadow: none;
+}
+
+body[data-theme="paper"] .batch-send-btn.anki-send-active,
+body[data-theme="paper"] .batch-send-btn.anki-send-active:hover:not(:disabled) {
+  background: #E2DCD1;
 }
 
 .sync-footer {
