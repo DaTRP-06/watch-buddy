@@ -16,7 +16,8 @@
   const DEFAULT_THEME = 'slate';
   const DEFAULT_FOCUSED_PROMPT = 'Explain the focused phrase in this sentence.';
   const MAX_BUFFER_LINES = 15;
-  const SPOILER_SLACK_SEC = 0.5;
+  const REACTION_BUFFER_SEC = 0.5;
+  const DOM_SYNC_WINDOW_SEC = 5;
   const REWIND_THRESHOLD_SEC = 2;
   const SCRUB_JUMP_THRESHOLD_SEC = 20;
   const PROGRESSIVE_MERGE_SEC = 8;
@@ -39,14 +40,27 @@
   const GENERIC_CAPTION_SELECTORS = [
     '.vjs-text-track-cue',
     '.vjs-text-track-display',
+    '.plyr__caption',
     '.plyr__captions',
+    '.jw-text-track-cue',
     '.jw-text-track-container',
     '.shaka-text-container',
     '.bmpui-ui-subtitle-overlay',
+    '.art-subtitle',
+    '.dplayer-subtitle',
+    '.mejs__captions-text',
+    '.fluid_subtitles_container',
+    '.fp-captions',
     '[data-testid*="subtitle"]',
     '[data-testid*="caption"]',
     '[class*="subtitle-text"]',
-    '[class*="caption-text"]'
+    '[class*="caption-text"]',
+    '[class*="subtitle-cue"]',
+    '[class*="caption-cue"]',
+    '[class*="subtitle-overlay"]',
+    '[class*="caption-overlay"]',
+    '[class*="subtitles-container"]',
+    '[class*="subtitle-container"]'
   ];
 
   // ---------------------------------------------------------------------------
@@ -67,7 +81,8 @@
     restore: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>',
     rightArrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>',
     removeFromBox: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2"/><path d="M14 14 4 4"/><path d="M12 4H4v8"/></svg>',
-    chevronLeft: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>'
+    chevronLeft: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>',
+    chevronRight: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>'
   };
 
   const Store = globalThis.WatchBuddyStorage;
@@ -143,6 +158,7 @@
   let manualEntries = []; // [{ text, time, source: 'manual' }]
   let subtitleBuffer = []; // live DOM fallback buffer: [{ text, time, source }]
   let displayedLine = null; // { text, time, source } | null
+  let activeTrackCueIndex = -1;
   let manualOverride = false;
   let isManualOpen = false;
   let isBufferOpen = false;
@@ -513,11 +529,47 @@
       .trim();
   }
 
+  function normalizeSubtitleForMatch(raw) {
+    const base = normalizeSubtitleText(raw);
+    if (!base) return '';
+    return base
+      .toLowerCase()
+      .replace(/ё/g, 'е')
+      .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function isInteractiveControl(el) {
+    if (!(el instanceof Element)) return false;
+    return Boolean(
+      el.closest(
+        'button, a, input, select, textarea, label, [role="button"], [role="menuitem"], [role="option"], [role="menu"], [role="listbox"]'
+      )
+    );
+  }
+
+  function isCaptionNodeVisible(el) {
+    if (!isElementVisible(el)) return false;
+    try {
+      const style = window.getComputedStyle(el);
+      if (!style) return true;
+      if (style.display === 'none') return false;
+      if (style.visibility === 'hidden' || style.visibility === 'collapse') return false;
+      const opacity = parseFloat(style.opacity);
+      if (Number.isFinite(opacity) && opacity <= 0.05) return false;
+    } catch {
+      return true;
+    }
+    return true;
+  }
+
   function resetSubtitleStateForNavigation() {
     fullTrackCues = null;
     manualEntries = [];
     subtitleBuffer = [];
     displayedLine = null;
+    activeTrackCueIndex = -1;
     manualOverride = false;
     lastObservedTime = 0;
     translationCache.clear();
@@ -763,6 +815,7 @@
     }
 
     if (refs) {
+      resyncActiveTrackCueIndex();
       updateMetaAndBufferUI();
       if (isOpen && !manualOverride) {
         refreshOpenCardFromBuffer(activeVideo);
@@ -819,6 +872,7 @@
 
     if (shouldReplace) {
       fullTrackCues = { cues: deduped, source: 'track', url: '', lang: '' };
+      resyncActiveTrackCueIndex();
       if (refs) {
         updateMetaAndBufferUI();
       }
@@ -827,22 +881,153 @@
     return false;
   }
 
+  function getCueEndTime(cue) {
+    return Number.isFinite(cue?.endTime) && cue.endTime >= cue.time ? cue.endTime : cue?.time ?? 0;
+  }
+
+  function getCueDistanceToTime(cue, t) {
+    const end = getCueEndTime(cue);
+    if (t < cue.time) return cue.time - t;
+    if (t > end) return t - end;
+    return 0;
+  }
+
+  function findTrackCueByDomText(cues, domText, currentTime, windowSec = DOM_SYNC_WINDOW_SEC) {
+    const targetNorm = normalizeSubtitleForMatch(domText);
+    if (
+      !targetNorm ||
+      !Array.isArray(cues) ||
+      cues.length === 0 ||
+      !Number.isFinite(currentTime)
+    ) {
+      return -1;
+    }
+
+    const minTime = currentTime - windowSec;
+    const maxTime = currentTime + windowSec;
+    const candidates = [];
+
+    for (let i = 0; i < cues.length; i += 1) {
+      const cue = cues[i];
+      if (!cue || !Number.isFinite(cue.time)) continue;
+      const end = getCueEndTime(cue);
+      if (end >= minTime && cue.time <= maxTime) {
+        const cueNorm = normalizeSubtitleForMatch(cue.text);
+        if (cueNorm) {
+          candidates.push({ idx: i, cue, cueNorm });
+        }
+      }
+    }
+
+    if (candidates.length === 0) return -1;
+
+    // Pass 1: exact normalized match
+    const exactMatches = candidates.filter((c) => c.cueNorm === targetNorm);
+    if (exactMatches.length > 0) {
+      exactMatches.sort((a, b) => {
+        const distDiff = getCueDistanceToTime(a.cue, currentTime) - getCueDistanceToTime(b.cue, currentTime);
+        if (Math.abs(distDiff) > 1e-6) return distDiff;
+        const aFuture = a.cue.time > currentTime ? 1 : 0;
+        const bFuture = b.cue.time > currentTime ? 1 : 0;
+        if (aFuture !== bFuture) return aFuture - bFuture;
+        return Math.abs(a.cue.time - currentTime) - Math.abs(b.cue.time - currentTime);
+      });
+      return exactMatches[0].idx;
+    }
+
+    // Pass 2: safe containment fallback for stacked/multi-line DOM captions
+    if (targetNorm.length >= 4) {
+      const partialMatches = [];
+      for (const c of candidates) {
+        if (c.cueNorm.length < 4) continue;
+        const targetHasCue = targetNorm.includes(c.cueNorm);
+        const cueHasTarget = c.cueNorm.includes(targetNorm);
+        if (!targetHasCue && !cueHasTarget) continue;
+        const ratio =
+          Math.min(targetNorm.length, c.cueNorm.length) /
+          Math.max(targetNorm.length, c.cueNorm.length);
+        if (ratio >= 0.55 || (targetHasCue && c.cueNorm.length >= 8)) {
+          partialMatches.push({ ...c, ratio });
+        }
+      }
+      if (partialMatches.length > 0) {
+        partialMatches.sort((a, b) => {
+          const ratioDiff = b.ratio - a.ratio;
+          if (Math.abs(ratioDiff) > 1e-6) return ratioDiff;
+          const distDiff = getCueDistanceToTime(a.cue, currentTime) - getCueDistanceToTime(b.cue, currentTime);
+          if (Math.abs(distDiff) > 1e-6) return distDiff;
+          const aFuture = a.cue.time > currentTime ? 1 : 0;
+          const bFuture = b.cue.time > currentTime ? 1 : 0;
+          if (aFuture !== bFuture) return aFuture - bFuture;
+          return Math.abs(a.cue.time - currentTime) - Math.abs(b.cue.time - currentTime);
+        });
+        return partialMatches[0].idx;
+      }
+    }
+
+    return -1;
+  }
+
+  function findTrackCueIndexByTime(cues, effectiveTime) {
+    if (!Array.isArray(cues) || cues.length === 0) return -1;
+    if (!Number.isFinite(effectiveTime)) return cues.length - 1;
+
+    let activeIdx = -1;
+    let latestFinishedIdx = -1;
+    let latestFinishedEnd = -Infinity;
+
+    for (let i = 0; i < cues.length; i += 1) {
+      const cue = cues[i];
+      if (!cue || !Number.isFinite(cue.time) || cue.time > effectiveTime) continue;
+      const endTime = getCueEndTime(cue);
+      if (effectiveTime <= endTime) {
+        activeIdx = i;
+      } else if (endTime <= effectiveTime && endTime >= latestFinishedEnd) {
+        latestFinishedEnd = endTime;
+        latestFinishedIdx = i;
+      }
+    }
+
+    return activeIdx !== -1 ? activeIdx : latestFinishedIdx;
+  }
+
+  function resyncActiveTrackCueIndex() {
+    if (!fullTrackCues?.cues?.length || !displayedLine || displayedLine.source === 'manual') {
+      activeTrackCueIndex = -1;
+      return;
+    }
+    const cues = fullTrackCues.cues;
+    const idx = cues.findIndex(
+      (c) => c === displayedLine || (c.text === displayedLine.text && c.time === displayedLine.time)
+    );
+    activeTrackCueIndex = idx;
+  }
+
   function getSpoilerLockedBuffer(video = activeVideo) {
-    const cap =
+    const currentTime =
       video && Number.isFinite(video.currentTime)
-        ? video.currentTime + SPOILER_SLACK_SEC
+        ? video.currentTime
         : Infinity;
 
     if (fullTrackCues && fullTrackCues.cues.length > 0) {
-      const sliced = fullTrackCues.cues
-        .filter((entry) => entry.time <= cap)
-        .slice(-MAX_BUFFER_LINES);
+      const effectiveTime = Number.isFinite(currentTime)
+        ? Math.max(0, currentTime - REACTION_BUFFER_SEC)
+        : Infinity;
+      const timeIdx = findTrackCueIndexByTime(fullTrackCues.cues, effectiveTime);
+      const anchorIdx =
+        isOpen && activeTrackCueIndex >= 0 && activeTrackCueIndex < fullTrackCues.cues.length
+          ? Math.max(timeIdx, activeTrackCueIndex)
+          : timeIdx;
+      const sliced =
+        anchorIdx >= 0
+          ? fullTrackCues.cues.slice(Math.max(0, anchorIdx - MAX_BUFFER_LINES + 1), anchorIdx + 1)
+          : [];
 
       if (manualEntries.length === 0) {
         return sliced;
       }
 
-      const relevantManual = manualEntries.filter((entry) => entry.time <= cap);
+      const relevantManual = manualEntries.filter((entry) => entry.time <= currentTime);
       if (relevantManual.length === 0) {
         return sliced;
       }
@@ -853,7 +1038,7 @@
         .slice(-MAX_BUFFER_LINES);
     }
 
-    return subtitleBuffer.filter((entry) => entry.time <= cap);
+    return subtitleBuffer.filter((entry) => entry.time <= currentTime);
   }
 
   function clearDomBufferIfJumped(newTime) {
@@ -870,7 +1055,7 @@
 
   function pruneFutureSubtitles(currentTime) {
     if (!Number.isFinite(currentTime)) return;
-    const cap = currentTime + SPOILER_SLACK_SEC;
+    const cap = currentTime;
     const next = subtitleBuffer.filter((entry) => entry.time <= cap);
     if (next.length !== subtitleBuffer.length) {
       subtitleBuffer = next;
@@ -939,7 +1124,7 @@
     if (segments.length === 0) return '';
     const parts = [];
     for (const seg of segments) {
-      if (isInsideHost(seg) || !isElementVisible(seg)) continue;
+      if (isInsideHost(seg) || !isCaptionNodeVisible(seg)) continue;
       const text = seg.textContent?.trim();
       if (text) parts.push(text);
     }
@@ -998,13 +1183,80 @@
       } catch {
         continue;
       }
+      const visibleNodes = [];
       for (const node of nodes) {
-        if (isInsideHost(node) || !isElementVisible(node)) continue;
-        const text = normalizeSubtitleText(node.innerText || node.textContent || '');
-        if (text) return text;
+        if (isInsideHost(node) || isInteractiveControl(node) || !isCaptionNodeVisible(node)) {
+          continue;
+        }
+        visibleNodes.push(node);
       }
+      if (visibleNodes.length === 0) continue;
+
+      const leafNodes = visibleNodes.filter(
+        (node) => !visibleNodes.some((other) => other !== node && node.contains(other))
+      );
+      const parts = [];
+      for (const node of leafNodes) {
+        const text = normalizeSubtitleText(node.innerText || node.textContent || '');
+        if (text) parts.push(text);
+      }
+      const combined = normalizeSubtitleText(parts.join(' '));
+      if (combined) return combined;
     }
     return '';
+  }
+
+  function rectsOverlap(a, b) {
+    return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  }
+
+  function collectVisibleDomSubtitleCandidates(video = activeVideo) {
+    const seen = new Set();
+    const candidates = [];
+    const addCandidate = (raw) => {
+      const clean = normalizeSubtitleText(raw);
+      if (!clean || seen.has(clean)) return;
+      seen.add(clean);
+      candidates.push(clean);
+    };
+
+    addCandidate(readYouTubeCaption());
+    addCandidate(readGenericDomCaption());
+
+    // Video-overlay fallback scan (used ONLY for DOM-first matching against loaded track cues ±5s)
+    if (video && isElementVisible(video)) {
+      const container = getFullscreenElement() || video.parentElement?.parentElement || video.parentElement;
+      if (container && container.querySelectorAll) {
+        const videoRect = video.getBoundingClientRect();
+        let nodes;
+        try {
+          nodes = container.querySelectorAll('[id*="subtitle"], [id*="caption"], pjsdiv, div, span, p');
+        } catch {
+          nodes = [];
+        }
+        for (const node of nodes) {
+          if (isInsideHost(node) || isInteractiveControl(node) || !isCaptionNodeVisible(node)) {
+            continue;
+          }
+          const rect = node.getBoundingClientRect();
+          if (!rectsOverlap(rect, videoRect)) continue;
+          let hasVisibleTextChild = false;
+          for (const child of node.children) {
+            if (isCaptionNodeVisible(child) && (child.textContent || '').trim().length > 0) {
+              hasVisibleTextChild = true;
+              break;
+            }
+          }
+          if (hasVisibleTextChild) continue;
+          const text = normalizeSubtitleText(node.innerText || node.textContent || '');
+          if (text && text.length <= 400) {
+            addCandidate(text);
+          }
+        }
+      }
+    }
+
+    return candidates;
   }
 
   function captureCurrentSubtitleSnapshot(video = findActiveVideo()) {
@@ -1020,18 +1272,18 @@
       return { text: ytText, time: currentTime, source: 'youtube' };
     }
 
-    // Tier 1B: HTML5 <track> activeCues
-    const trackCue = readActiveTrackCue(video);
-    if (trackCue?.text) {
-      recordSubtitle(trackCue.text, trackCue.time, 'track', video);
-      return { text: trackCue.text, time: trackCue.time, source: 'track' };
-    }
-
-    // Tier 1C: Generic overlay DOM
+    // Tier 1B: Generic overlay DOM (preferred over activeCues so visible on-screen text wins)
     const domText = readGenericDomCaption();
     if (domText) {
       recordSubtitle(domText, currentTime, 'dom', video);
       return { text: domText, time: currentTime, source: 'dom' };
+    }
+
+    // Tier 1C: HTML5 <track> activeCues
+    const trackCue = readActiveTrackCue(video);
+    if (trackCue?.text) {
+      recordSubtitle(trackCue.text, trackCue.time, 'track', video);
+      return { text: trackCue.text, time: trackCue.time, source: 'track' };
     }
 
     return null;
@@ -1066,7 +1318,10 @@
       captureCurrentSubtitleSnapshot(video);
       updateWrapNudge(video);
       if (isOpen && !manualOverride) {
+        activeTrackCueIndex = -1;
         refreshOpenCardFromBuffer(video);
+      } else if (!isOpen) {
+        activeTrackCueIndex = -1;
       }
     });
 
@@ -2099,20 +2354,108 @@
   }
 
   function refreshOpenCardFromBuffer(video = activeVideo) {
+    if (fullTrackCues && fullTrackCues.cues.length > 0) {
+      const cues = fullTrackCues.cues;
+      const currentTime = video && Number.isFinite(video.currentTime) ? video.currentTime : null;
+      let matchedIdx = -1;
+
+      // 1. DOM-first sync against loaded track within ±5s
+      if (currentTime !== null) {
+        const candidates = collectVisibleDomSubtitleCandidates(video);
+        for (const cand of candidates) {
+          const idx = findTrackCueByDomText(cues, cand, currentTime, DOM_SYNC_WINDOW_SEC);
+          if (idx >= 0) {
+            matchedIdx = idx;
+            break;
+          }
+        }
+      }
+
+      // 2. Strict no-future fallback + -0.5s reaction buffer
+      if (matchedIdx === -1) {
+        const effectiveTime =
+          currentTime !== null ? Math.max(0, currentTime - REACTION_BUFFER_SEC) : Infinity;
+        matchedIdx = findTrackCueIndexByTime(cues, effectiveTime);
+      }
+
+      activeTrackCueIndex = matchedIdx;
+      const entry = matchedIdx >= 0 ? cues[matchedIdx] : null;
+      if (refs?.divider) {
+        refs.divider.textContent = formatTimestamp(entry ? entry.time : video?.currentTime);
+      }
+      renderCurrentLine(entry);
+      return;
+    }
+
+    activeTrackCueIndex = -1;
     const locked = getSpoilerLockedBuffer(video);
     const latest = locked.length > 0 ? locked[locked.length - 1] : null;
     if (refs?.divider) {
-      refs.divider.textContent = formatTimestamp(video?.currentTime);
+      refs.divider.textContent = formatTimestamp(latest ? latest.time : video?.currentTime);
     }
     renderCurrentLine(latest);
+  }
+
+  function stepTrackCue(delta) {
+    if (!fullTrackCues?.cues?.length || displayedLine?.source === 'manual') return;
+    const cues = fullTrackCues.cues;
+    let targetIdx = -1;
+    if (activeTrackCueIndex < 0) {
+      if (delta > 0) {
+        targetIdx = 0;
+      } else {
+        return;
+      }
+    } else {
+      targetIdx = activeTrackCueIndex + delta;
+    }
+    if (targetIdx < 0 || targetIdx >= cues.length) return;
+
+    const nextCue = cues[targetIdx];
+    activeTrackCueIndex = targetIdx;
+    manualOverride = true;
+    clearTokenSelection();
+    if (refs?.divider) {
+      refs.divider.textContent = formatTimestamp(nextCue.time);
+    }
+    renderCurrentLine(nextCue);
   }
 
   function updateMetaAndBufferUI() {
     if (!refs) return;
     const locked = getSpoilerLockedBuffer(activeVideo);
     const count = locked.length;
-    const srcLabel = displayedLine ? SOURCE_LABELS[displayedLine.source] || 'Track' : 'No track';
-    refs.metaInfo.textContent = `${srcLabel} · ${count}/${MAX_BUFFER_LINES}`;
+    const cues = fullTrackCues?.cues || [];
+    const totalTrackCues = cues.length;
+    const hasFullTrack = totalTrackCues > 0;
+    const isManualLine = displayedLine?.source === 'manual';
+
+    if (hasFullTrack && !isManualLine) {
+      const srcLabel = SOURCE_LABELS[displayedLine?.source || fullTrackCues.source] || 'Track';
+      const currentNum =
+        activeTrackCueIndex >= 0 && activeTrackCueIndex < totalTrackCues
+          ? activeTrackCueIndex + 1
+          : 0;
+      refs.metaInfo.textContent = `${srcLabel} · ${currentNum}/${totalTrackCues}`;
+    } else {
+      const srcLabel = displayedLine ? SOURCE_LABELS[displayedLine.source] || 'Track' : 'No track';
+      refs.metaInfo.textContent = `${srcLabel} · ${count}/${MAX_BUFFER_LINES}`;
+    }
+
+    if (refs.stepGroup) {
+      refs.stepGroup.hidden = !hasFullTrack;
+    }
+    if (refs.prevCueBtn) {
+      refs.prevCueBtn.disabled = isManualLine || activeTrackCueIndex <= 0;
+    }
+    if (refs.nextCueBtn) {
+      refs.nextCueBtn.disabled =
+        isManualLine ||
+        (activeTrackCueIndex === -1
+          ? totalTrackCues === 0
+          : activeTrackCueIndex >= totalTrackCues - 1);
+    }
+
     refs.recentBtn.textContent = 'Recent';
     refs.recentBtn.classList.toggle('wb-active', isBufferOpen);
     refs.manualToggleBtn.classList.toggle('wb-active', isManualOpen);
@@ -2153,6 +2496,14 @@
       item.append(timeEl, textEl);
       item.addEventListener('click', () => {
         manualOverride = true;
+        if (hasFullTrack && entry.source !== 'manual') {
+          activeTrackCueIndex = cues.findIndex(
+            (c) => c === entry || (c.text === entry.text && c.time === entry.time)
+          );
+        } else {
+          activeTrackCueIndex = -1;
+        }
+        clearTokenSelection();
         if (refs?.divider) {
           refs.divider.textContent = formatTimestamp(entry.time);
         }
@@ -2200,6 +2551,7 @@
       manualEntries.shift();
     }
     recordSubtitle(text, currentTime, 'manual', activeVideo);
+    activeTrackCueIndex = -1;
     manualOverride = true;
     isManualOpen = false;
     refs.manualBox.hidden = true;
@@ -2408,7 +2760,7 @@
       if (
         target instanceof Element &&
         target.closest(
-          '.wb-token, .wb-dict-card, .wb-meta-btn, .wb-manual-box, .wb-buffer-panel, .wb-msg, .wb-bookmark-btn, .wb-line-collapse-btn'
+          '.wb-token, .wb-dict-card, .wb-meta-btn, .wb-step-group, .wb-manual-box, .wb-buffer-panel, .wb-msg, .wb-bookmark-btn, .wb-line-collapse-btn'
         )
       ) {
         return;
@@ -2481,9 +2833,43 @@
     const cardMeta = document.createElement('div');
     cardMeta.className = 'wb-card-meta';
 
+    const metaLeft = document.createElement('div');
+    metaLeft.className = 'wb-meta-left';
+
     const metaInfo = document.createElement('span');
     metaInfo.className = 'wb-meta-info';
     metaInfo.textContent = `No track · 0/${MAX_BUFFER_LINES}`;
+
+    const stepGroup = document.createElement('div');
+    stepGroup.className = 'wb-step-group';
+    stepGroup.hidden = true;
+    stepGroup.setAttribute('role', 'group');
+    stepGroup.setAttribute('aria-label', 'Step subtitle line');
+
+    const prevCueBtn = createIconButton({
+      className: 'wb-meta-btn wb-step-btn',
+      icon: ICONS.chevronLeft,
+      title: 'Previous subtitle line',
+      onClick: (e) => {
+        e.stopPropagation();
+        stepTrackCue(-1);
+      }
+    });
+    prevCueBtn.disabled = true;
+
+    const nextCueBtn = createIconButton({
+      className: 'wb-meta-btn wb-step-btn',
+      icon: ICONS.chevronRight,
+      title: 'Next subtitle line',
+      onClick: (e) => {
+        e.stopPropagation();
+        stepTrackCue(1);
+      }
+    });
+    nextCueBtn.disabled = true;
+
+    stepGroup.append(prevCueBtn, nextCueBtn);
+    metaLeft.append(metaInfo, stepGroup);
 
     const metaActions = document.createElement('div');
     metaActions.className = 'wb-meta-actions';
@@ -2501,7 +2887,7 @@
     manualToggleBtn.addEventListener('click', () => setManualBoxOpen(!isManualOpen));
 
     metaActions.append(recentBtn, manualToggleBtn);
-    cardMeta.append(metaInfo, metaActions);
+    cardMeta.append(metaLeft, metaActions);
 
     // Tier 3 Manual input box
     const manualBox = document.createElement('div');
@@ -3926,6 +4312,9 @@
       focusChipText,
       focusBookmarkBtn,
       metaInfo,
+      stepGroup,
+      prevCueBtn,
+      nextCueBtn,
       recentBtn,
       manualToggleBtn,
       manualBox,
@@ -6307,7 +6696,7 @@
         : false;
     const cap =
       Number.isFinite(currentTime) && !pastEightyFive
-        ? currentTime + SPOILER_SLACK_SEC
+        ? currentTime
         : Infinity;
 
     let cues = [];
@@ -6566,6 +6955,7 @@
     isOpen = false;
     openedViaEdgeTab = false;
     isManualOpen = false;
+    activeTrackCueIndex = -1;
     if (introTimer) {
       clearTimeout(introTimer);
       introTimer = null;

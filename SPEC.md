@@ -66,7 +66,7 @@ Clean, calm Notion-meets-Kindle aesthetic with warm orange accents. Font stack: 
   - Russian subtitle line at `21px`, font-weight `500`, generous line-height (`1.5`).
   - Instant English translation directly below at `13.5px`, `--text-secondary`.
   - Optional dictionary card directly below translation when a single word is clicked.
-  - Metadata row showing capture source & count (`Full track · 15/15`, `YouTube · N/15`, `Track · N/15`, `Overlay · N/15`, `Manual · N/15`, or `No track · 0/15`), plus **Recent** collapsible buffer panel and **Edit** inline manual input.
+  - Metadata row showing capture source & count (`Full track · X/Y`, `Track · X/Y` when a track is loaded, or `Overlay · N/15`, `Manual · N/15`, `No track · 0/15`), inline **`‹` / `›`** line-step buttons beside the track counter (disabled at the first/last cue), plus **Recent** collapsible buffer panel and **Edit** inline manual input.
 - **Chat Area**: Scrollable thread showing prior pauses from the current episode; auto-scrolls to the newest message on send/open. Safely renders bold, italics, inline code, and bullet lists.
 - **Input Bar (Pinned Bottom)**: Displays removable orange `[Focus: <selected text>]` chip above the auto-growing textarea when words are highlighted. Pressing `Enter` with an empty input while a word/phrase is focused defaults the prompt to `"Explain the focused phrase in this sentence."`. Auto-focuses input when drawer opens.
 
@@ -85,7 +85,7 @@ Clean, calm Notion-meets-Kindle aesthetic with warm orange accents. Font stack: 
 - **Tier 1 — Primary (Full-Track Slicing)**:
   - `subtitle_hook.js` (MAIN world, `document_start`) non-invasively wraps `fetch` and `XMLHttpRequest` to capture YouTube `/api/timedtext` (JSON3 & XML/`srv3`), `.vtt`, and `.srt` files (merging small non-overlapping HLS `.vtt` chunks).
   - Also extracts populated `video.textTracks[].cues` when exposed by HTML5 players.
-  - Dynamically slices `cues.filter(c => c.time <= video.currentTime + 0.5).slice(-15)` on every open/seek so it stays strictly spoiler-locked and accurate after arbitrary mid-episode seeks.
+  - On drawer open, uses DOM-first sync against the loaded track (normalizes whitespace/punctuation and matches any visible on-screen subtitle within `±5s` of `video.currentTime`), locking directly onto that cue's index. When falling back to timestamp matching, applies a `-0.5s` reaction buffer (`effectiveTime = Math.max(0, video.currentTime - 0.5)`) with strict no-future selection (preferring active cues, or the most recently finished cue during silent gaps) and slices up to 15 preceding lines with zero forward lookahead.
 - **Tier 1 — Fallback (Scrub-Safe Live DOM Observer)**:
   - Observes `.ytp-caption-segment`, `textTracks` `activeCues` (`cuechange`), and common DOM overlay selectors when no full track is available.
   - Merges progressive caption expansions in place (prevents flooding the 15-line buffer).
