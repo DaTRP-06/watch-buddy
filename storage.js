@@ -23,6 +23,7 @@
     THEME: 'wb_theme',
     SHOW_EDGE_TAB: 'wb_show_edge_tab',
     EDGE_TAB_TOP_PCT: 'wb_edge_tab_top_pct',
+    SEEK_ON_STEP: 'wb_seek_on_step',
     GEMINI_API_KEY: 'wb_gemini_api_key',
     GEMINI_MODEL: 'wb_gemini_model',
     GEMINI_CUSTOM_MODEL: 'wb_gemini_custom_model',
@@ -124,18 +125,84 @@
     return preset || DEFAULT_MODEL;
   }
 
+  function hashSubtitleTextFNV1a(normalized) {
+    const FNV_OFFSET = 0xcbf29ce484222325n;
+    const FNV_PRIME = 0x100000001b3n;
+    const FNV_MASK = 0xffffffffffffffffn;
+    let hash = FNV_OFFSET;
+    for (let i = 0; i < normalized.length; i += 1) {
+      hash ^= BigInt(normalized.charCodeAt(i));
+      hash = (hash * FNV_PRIME) & FNV_MASK;
+    }
+    return hash.toString(16).padStart(16, '0');
+  }
+
+  function computeSubtitleFingerprint(cues) {
+    if (!Array.isArray(cues) || cues.length === 0) return '';
+    const parts = [];
+    for (let i = 0; i < cues.length; i += 1) {
+      const raw = typeof cues[i] === 'string' ? cues[i] : cues[i]?.text;
+      if (typeof raw !== 'string' || !raw) continue;
+      const cleaned = stripStressMarks(raw)
+        .replace(/\{[^}]*\}/g, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .toLowerCase()
+        .replace(/ё/g, 'е')
+        .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (cleaned) parts.push(cleaned);
+    }
+    if (parts.length === 0) return '';
+    return `sub:${hashSubtitleTextFNV1a(parts.join(' '))}`;
+  }
+
+  function normalizeWrappedKey(rawKey) {
+    if (typeof rawKey !== 'string') return '';
+    const trimmed = rawKey.trim();
+    if (!trimmed) return '';
+    if (/^sub:/i.test(trimmed)) {
+      const hex = trimmed.slice(4).trim().toLowerCase();
+      return hex ? `sub:${hex}` : '';
+    }
+    if (/^url:/i.test(trimmed)) {
+      const rest = trimmed.slice(4).trim();
+      if (!rest) return '';
+      const norm = normalizeEpisodeUrl(rest);
+      return norm ? `url:${norm}` : '';
+    }
+    return normalizeEpisodeUrl(trimmed);
+  }
+
   function sanitizeWrappedUrls(list) {
     if (!Array.isArray(list)) return [];
     const seen = new Set();
     const cleaned = [];
-    for (const rawUrl of list) {
-      if (typeof rawUrl !== 'string' || !rawUrl.trim()) continue;
-      const norm = normalizeEpisodeUrl(rawUrl);
+    for (const rawKey of list) {
+      const norm = normalizeWrappedKey(rawKey);
       if (!norm || seen.has(norm)) continue;
       seen.add(norm);
       cleaned.push(norm);
     }
     return cleaned.slice(-MAX_WRAPPED_URLS);
+  }
+
+  function isEpisodeWrapped(bible, { episodeKey = '', pageUrl = '' } = {}) {
+    const list = Array.isArray(bible?.wrappedUrls) ? bible.wrappedUrls : [];
+    if (list.length === 0) return false;
+
+    const cleanKey = normalizeWrappedKey(episodeKey);
+    if (cleanKey.startsWith('sub:')) {
+      return list.includes(cleanKey);
+    }
+    if (cleanKey.startsWith('url:')) {
+      const rawUrl = cleanKey.slice(4);
+      return list.includes(cleanKey) || Boolean(rawUrl && list.includes(rawUrl));
+    }
+
+    const normUrl = normalizeEpisodeUrl(pageUrl || cleanKey);
+    if (!normUrl) return false;
+    return list.includes(normUrl) || list.includes(`url:${normUrl}`);
   }
 
   function incrementEpisodeLabel(label) {
@@ -163,6 +230,10 @@
         content: typeof item.content === 'string' ? item.content : '',
         currentEpisode: typeof item.currentEpisode === 'string' ? item.currentEpisode.trim() : '',
         wrappedUrls: sanitizeWrappedUrls(item.wrappedUrls),
+        lastWrappedEpisodeKey:
+          typeof item.lastWrappedEpisodeKey === 'string'
+            ? normalizeWrappedKey(item.lastWrappedEpisodeKey)
+            : '',
         previousContent: typeof item.previousContent === 'string' ? item.previousContent : '',
         previousEpisode: typeof item.previousEpisode === 'string' ? item.previousEpisode.trim() : '',
         updatedAt: Number.isFinite(item.updatedAt) ? item.updatedAt : Date.now()
@@ -184,6 +255,7 @@
       KEYS.THEME,
       KEYS.SHOW_EDGE_TAB,
       KEYS.EDGE_TAB_TOP_PCT,
+      KEYS.SEEK_ON_STEP,
       KEYS.GEMINI_API_KEY,
       KEYS.GEMINI_MODEL,
       KEYS.GEMINI_CUSTOM_MODEL,
@@ -194,6 +266,7 @@
     const theme = normalizeTheme(raw[KEYS.THEME]);
     const showEdgeTab = raw[KEYS.SHOW_EDGE_TAB] !== false;
     const edgeTabTopPct = clampEdgeTabTopPct(raw[KEYS.EDGE_TAB_TOP_PCT]);
+    const seekOnStep = raw[KEYS.SEEK_ON_STEP] === true;
     const apiKey = String(raw[KEYS.GEMINI_API_KEY] || '').trim();
     const modelPreset = String(raw[KEYS.GEMINI_MODEL] || DEFAULT_MODEL).trim() || DEFAULT_MODEL;
     const customModel = String(raw[KEYS.GEMINI_CUSTOM_MODEL] || '').trim();
@@ -208,6 +281,7 @@
       theme,
       showEdgeTab,
       edgeTabTopPct,
+      seekOnStep,
       apiKey,
       modelPreset,
       customModel,
@@ -227,6 +301,9 @@
     }
     if (partial.edgeTabTopPct !== undefined) {
       payload[KEYS.EDGE_TAB_TOP_PCT] = clampEdgeTabTopPct(partial.edgeTabTopPct);
+    }
+    if (partial.seekOnStep !== undefined) {
+      payload[KEYS.SEEK_ON_STEP] = Boolean(partial.seekOnStep);
     }
     if (partial.apiKey !== undefined) {
       payload[KEYS.GEMINI_API_KEY] = String(partial.apiKey || '').trim();
@@ -264,6 +341,7 @@
     content,
     currentEpisode,
     wrappedUrls,
+    lastWrappedEpisodeKey,
     previousContent,
     previousEpisode
   }) {
@@ -290,6 +368,10 @@
           wrappedUrls !== undefined
             ? sanitizeWrappedUrls(wrappedUrls)
             : sanitizeWrappedUrls(existing.wrappedUrls),
+        lastWrappedEpisodeKey:
+          lastWrappedEpisodeKey !== undefined
+            ? normalizeWrappedKey(lastWrappedEpisodeKey)
+            : existing.lastWrappedEpisodeKey || '',
         previousContent:
           previousContent !== undefined
             ? typeof previousContent === 'string'
@@ -310,6 +392,8 @@
         content: cleanContent,
         currentEpisode: currentEpisode !== undefined ? String(currentEpisode || '').trim() : '',
         wrappedUrls: wrappedUrls !== undefined ? sanitizeWrappedUrls(wrappedUrls) : [],
+        lastWrappedEpisodeKey:
+          lastWrappedEpisodeKey !== undefined ? normalizeWrappedKey(lastWrappedEpisodeKey) : '',
         previousContent:
           previousContent !== undefined && typeof previousContent === 'string'
             ? previousContent
@@ -339,10 +423,21 @@
       return { restored: false, bible: target };
     }
 
+    const undoKey = normalizeWrappedKey(target.lastWrappedEpisodeKey || '');
+    const nextWrappedUrls = undoKey
+      ? sanitizeWrappedUrls(target.wrappedUrls).filter((entry) => {
+          if (entry === undoKey) return false;
+          if (undoKey.startsWith('url:') && entry === undoKey.slice(4)) return false;
+          return true;
+        })
+      : sanitizeWrappedUrls(target.wrappedUrls);
+
     const updated = {
       ...target,
       content: target.previousContent,
       currentEpisode: target.previousEpisode,
+      wrappedUrls: nextWrappedUrls,
+      lastWrappedEpisodeKey: '',
       previousContent: '',
       previousEpisode: '',
       updatedAt: Date.now()
@@ -454,6 +549,15 @@
       .trim()
       .toLowerCase()
       .replace(/ё/g, 'е');
+  }
+
+  function normalizeSentenceMatchKey(str) {
+    return stripStressMarks(str)
+      .toLowerCase()
+      .replace(/ё/g, 'е')
+      .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
   }
 
   function makeSavedItemId() {
@@ -737,7 +841,7 @@
     return { saved: true, item: sanitized, duplicate: false };
   }
 
-  async function enrichUnsyncedSavedItem({ focusSpan, lemma = '', aiNote, sentence = '' } = {}) {
+  async function enrichUnsyncedSavedItem({ focusSpan = '', lemma = '', aiNote, sentence = '' } = {}) {
     const cleanNote = String(aiNote || '').trim();
     if (!cleanNote) return { updated: false, item: null };
 
@@ -746,9 +850,38 @@
     const lemmaKey = normalizeWordMatchKey(lemma);
     if (focusKey) keys.add(focusKey);
     if (lemmaKey) keys.add(lemmaKey);
-    if (keys.size === 0) return { updated: false, item: null };
 
     const items = await getSavedItems();
+
+    // Whole-line enrichment path when no Focus chip is set
+    if (keys.size === 0) {
+      const sentenceKey = normalizeSentenceMatchKey(sentence);
+      if (!sentenceKey) return { updated: false, item: null };
+
+      const matches = items.filter((item) => {
+        if (!item || item.syncedToAnki || item.type !== 'phrase') return false;
+        return (
+          normalizeSentenceMatchKey(item.target) === sentenceKey &&
+          normalizeSentenceMatchKey(item.sentence) === sentenceKey
+        );
+      });
+      if (matches.length === 0) return { updated: false, item: null };
+
+      const chosen = matches[0];
+      const existingNote = String(chosen.aiNote || '').trim();
+      const existingNorm = normalizeMatchText(existingNote);
+      const incomingNorm = normalizeMatchText(cleanNote);
+      if (existingNorm && (existingNorm === incomingNorm || existingNorm.includes(incomingNorm))) {
+        return { updated: false, item: chosen };
+      }
+
+      const nextNote = existingNote ? `${existingNote}\n\n${cleanNote}` : cleanNote;
+      const updatedItem = { ...chosen, aiNote: nextNote };
+      const nextItems = items.map((item) => (item.id === chosen.id ? updatedItem : item));
+      await storageSet({ [KEYS.SAVED_ITEMS]: nextItems });
+      return { updated: true, item: updatedItem };
+    }
+
     const matches = items.filter((item) => {
       if (!item || item.syncedToAnki) return false;
       const targetKey = normalizeWordMatchKey(item.target);
@@ -954,6 +1087,9 @@
     DEFAULT_ANKI_SETTINGS,
     KEYS,
     normalizeEpisodeUrl,
+    computeSubtitleFingerprint,
+    normalizeWrappedKey,
+    isEpisodeWrapped,
     resolveEffectiveModel,
     getSettings,
     saveSettings,
@@ -967,6 +1103,7 @@
     clearEpisodeSession,
     stripStressMarks,
     normalizeWordMatchKey,
+    normalizeSentenceMatchKey,
     getSavedItems,
     saveItem,
     enrichUnsyncedSavedItem,

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Watch Buddy",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "description": "Lightweight Russian study companion over fullscreen video.",
   "permissions": [
     "storage",

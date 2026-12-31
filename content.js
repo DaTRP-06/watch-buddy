@@ -10,6 +10,8 @@
   const STORAGE_KEY_THEME = 'wb_theme';
   const STORAGE_KEY_SHOW_EDGE_TAB = 'wb_show_edge_tab';
   const STORAGE_KEY_EDGE_TAB_TOP_PCT = 'wb_edge_tab_top_pct';
+  const STORAGE_KEY_SEEK_ON_STEP = 'wb_seek_on_step';
+  const STEP_SEEK_DEBOUNCE_MS = 250;
   const STORAGE_KEY_SHOW_BIBLES = 'wb_show_bibles';
   const STORAGE_KEY_ACTIVE_BIBLE = 'wb_active_bible_id';
   const EDGE_TAB_IDLE_MS = 2500;
@@ -82,7 +84,8 @@
     rightArrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>',
     removeFromBox: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2"/><path d="M14 14 4 4"/><path d="M12 4H4v8"/></svg>',
     chevronLeft: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>',
-    chevronRight: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>'
+    chevronRight: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>',
+    link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>'
   };
 
   const Store = globalThis.WatchBuddyStorage;
@@ -105,11 +108,18 @@
   let lastNudgeCheckAt = 0;
   let isGeminiLoading = false;
   let isWrappingEpisode = false;
-  let isWrapArmed = false;
-  let wrapArmTimer = null;
+  let isWrapPopoverOpen = false;
+  let isWrapHelpPinned = false;
+  let wrapPopoverMode = 'normal'; // 'normal' | 'early' | 'already-wrapped' | 'mismatch' | 'no-context'
+  let wrapPendingFullTranscript = false;
+  let lastWrapFullTranscript = false;
+  let currentEpisodeKey = '';
+  let wrapPendingIsRewrap = false;
+  let lastWrapIsRewrap = false;
   let apiStatusTimer = null;
   let sessionLoadedForUrl = '';
   let isSettingsOpen = false;
+  let activeSettingsTab = 'general';
   let isNotebookOpen = false;
   let isNotebookEditing = false;
   let notebookCopyTimer = null;
@@ -125,6 +135,7 @@
     theme: DEFAULT_THEME,
     showEdgeTab: true,
     edgeTabTopPct: 50,
+    seekOnStep: false,
     apiKey: '',
     modelPreset: Store?.DEFAULT_MODEL || 'gemini-3.5-flash-lite',
     customModel: '',
@@ -159,6 +170,12 @@
   let subtitleBuffer = []; // live DOM fallback buffer: [{ text, time, source }]
   let displayedLine = null; // { text, time, source } | null
   let activeTrackCueIndex = -1;
+  let stepSeekTimer = null;
+  let pendingStepSeekTarget = null;
+  let pendingSeekWaitPromise = null;
+  let holdPausedUntil = 0;
+  let suppressNextSpaceKeyUp = false;
+  let suppressSpaceKeyUpTimer = null;
   let manualOverride = false;
   let isManualOpen = false;
   let isBufferOpen = false;
@@ -212,7 +229,7 @@
   let isAnkiSyncing = false;
   let vaultSearchQuery = '';
   const expandedVaultIds = new Set();
-  let episodeAssistantReplies = []; // [{ focusSpan, fullLine, replyText }]
+  let episodeAssistantReplies = []; // [{ focus, focusSpan, fullLine, subtitleText, normalizedSubtitle, timestamp, replyText }]
 
   // ---------------------------------------------------------------------------
   // Utilities
@@ -340,28 +357,66 @@
     return resolveActiveBibleRecordFromStorage(showBibles, activeId)?.name || 'General Russian';
   }
 
+  function getCurrentEpisodeKey() {
+    if (fullTrackCues && !fullTrackCues.isChunked && fullTrackCues.fingerprint) {
+      return fullTrackCues.fingerprint;
+    }
+    const normalizedUrl = Store?.normalizeEpisodeUrl
+      ? Store.normalizeEpisodeUrl(location.href)
+      : location.href;
+    return normalizedUrl ? `url:${normalizedUrl}` : '';
+  }
+
+  function isCurrentEpisodeWrapped(bible = activeBibleRecord) {
+    if (!bible) return false;
+    const episodeKey = getCurrentEpisodeKey();
+    if (Store?.isEpisodeWrapped) {
+      return Store.isEpisodeWrapped(bible, { episodeKey, pageUrl: location.href });
+    }
+    const list = Array.isArray(bible.wrappedUrls) ? bible.wrappedUrls : [];
+    return Boolean(episodeKey && list.includes(episodeKey));
+  }
+
+  function computeTrackFingerprint(cues) {
+    if (!Store?.computeSubtitleFingerprint || !Array.isArray(cues) || cues.length === 0) {
+      return '';
+    }
+    return Store.computeSubtitleFingerprint(cues);
+  }
+
+  function handleTrackEpisodeChange(video = activeVideo) {
+    const nextKey = getCurrentEpisodeKey();
+    if (!nextKey || nextKey === currentEpisodeKey) return;
+    const switched = Boolean(currentEpisodeKey);
+    currentEpisodeKey = nextKey;
+    lastNudgeCheckAt = 0;
+    if (switched) {
+      if (isWrapPopoverOpen) {
+        setWrapPopoverOpen(false);
+      }
+      if (refs?.wrapBtn) {
+        refs.wrapBtn.classList.remove('wb-wrap-nudge');
+      }
+    }
+    updateWrapNudge(video || activeVideo);
+  }
+
   function updateWrapNudge(video = activeVideo) {
     if (!refs?.wrapBtn) return;
     const hasShowBible = Boolean(activeBibleRecord);
     refs.wrapBtn.hidden = !hasShowBible;
     if (!hasShowBible) {
-      refs.wrapBtn.classList.remove('wb-wrap-nudge', 'wb-wrap-armed');
+      refs.wrapBtn.classList.remove('wb-wrap-nudge');
       refs.wrapBtn.title = 'Wrap Episode (Update Show Bible)';
       refs.wrapBtn.setAttribute('aria-label', refs.wrapBtn.title);
       return;
     }
 
-    if (isWrapArmed) {
+    if (isWrapPopoverOpen) {
       return;
     }
 
-    const normalizedUrl = Store?.normalizeEpisodeUrl
-      ? Store.normalizeEpisodeUrl(location.href)
-      : location.href;
-    const alreadyWrapped = Boolean(
-      Array.isArray(activeBibleRecord.wrappedUrls) &&
-        activeBibleRecord.wrappedUrls.includes(normalizedUrl)
-    );
+    const alreadyWrapped = isCurrentEpisodeWrapped(activeBibleRecord);
     const duration = Number(video?.duration);
     const currentTime = Number(video?.currentTime);
     const shouldNudge = Boolean(
@@ -388,6 +443,7 @@
           STORAGE_KEY_THEME,
           STORAGE_KEY_SHOW_EDGE_TAB,
           STORAGE_KEY_EDGE_TAB_TOP_PCT,
+          STORAGE_KEY_SEEK_ON_STEP,
           STORAGE_KEY_SHOW_BIBLES,
           STORAGE_KEY_ACTIVE_BIBLE
         ],
@@ -400,6 +456,8 @@
           }
           settingsState.edgeTabTopPct = clampEdgeTabTopPct(result?.[STORAGE_KEY_EDGE_TAB_TOP_PCT]);
           applyEdgeTabPosition(settingsState.edgeTabTopPct);
+          settingsState.seekOnStep = result?.[STORAGE_KEY_SEEK_ON_STEP] === true;
+          applySeekOnStepUI();
           activeBibleRecord = resolveActiveBibleRecordFromStorage(
             result?.[STORAGE_KEY_SHOW_BIBLES],
             result?.[STORAGE_KEY_ACTIVE_BIBLE]
@@ -453,6 +511,9 @@
           changes[STORAGE_KEY_EDGE_TAB_TOP_PCT].newValue
         );
         applyEdgeTabPosition(settingsState.edgeTabTopPct);
+      }
+      if (changes[STORAGE_KEY_SEEK_ON_STEP]) {
+        setSeekOnStep(changes[STORAGE_KEY_SEEK_ON_STEP].newValue === true, false);
       }
       if (changes[STORAGE_KEY_SHOW_BIBLES] || changes[STORAGE_KEY_ACTIVE_BIBLE]) {
         if (!isContextMenuOpen && Date.now() >= suppressBadgeSyncUntil) {
@@ -570,6 +631,8 @@
     subtitleBuffer = [];
     displayedLine = null;
     activeTrackCueIndex = -1;
+    holdPausedUntil = 0;
+    cancelPendingStepSeek();
     manualOverride = false;
     lastObservedTime = 0;
     translationCache.clear();
@@ -581,8 +644,9 @@
     }
     sessionLoadedForUrl = '';
     episodeAssistantReplies = [];
+    currentEpisodeKey = '';
     lastNudgeCheckAt = 0;
-    disarmWrapButton();
+    setWrapPopoverOpen(false);
     hideMismatchBanner();
     updateWrapNudge(activeVideo);
     if (refs?.messages) {
@@ -797,7 +861,14 @@
       ) {
         return;
       }
-      fullTrackCues = { cues: parsed, source: 'timedtext', url, lang };
+      fullTrackCues = {
+        cues: parsed,
+        source: 'timedtext',
+        url,
+        lang,
+        isChunked: false,
+        fingerprint: computeTrackFingerprint(parsed)
+      };
     } else if (
       fullTrackCues?.source === 'vtt' &&
       parsed.length < 20 &&
@@ -808,11 +879,22 @@
         cues: dedupeAndSortCues(fullTrackCues.cues.concat(parsed)),
         source: 'vtt',
         url,
-        lang
+        lang,
+        isChunked: true,
+        fingerprint: ''
       };
     } else {
-      fullTrackCues = { cues: parsed, source: 'vtt', url, lang };
+      fullTrackCues = {
+        cues: parsed,
+        source: 'vtt',
+        url,
+        lang,
+        isChunked: false,
+        fingerprint: computeTrackFingerprint(parsed)
+      };
     }
+
+    handleTrackEpisodeChange(activeVideo);
 
     if (refs) {
       resyncActiveTrackCueIndex();
@@ -865,13 +947,26 @@
     if (bestCues.length === 0) return false;
 
     const deduped = dedupeAndSortCues(bestCues);
+    const nextFingerprint = computeTrackFingerprint(deduped);
     const shouldReplace =
       !fullTrackCues ||
       fullTrackCues.source === 'track' ||
-      deduped.length > fullTrackCues.cues.length;
+      deduped.length > fullTrackCues.cues.length ||
+      (fullTrackCues.source !== 'timedtext' &&
+        deduped.length >= 20 &&
+        Boolean(nextFingerprint) &&
+        nextFingerprint !== fullTrackCues.fingerprint);
 
     if (shouldReplace) {
-      fullTrackCues = { cues: deduped, source: 'track', url: '', lang: '' };
+      fullTrackCues = {
+        cues: deduped,
+        source: 'track',
+        url: '',
+        lang: '',
+        isChunked: false,
+        fingerprint: nextFingerprint
+      };
+      handleTrackEpisodeChange(video);
       resyncActiveTrackCueIndex();
       if (refs) {
         updateMetaAndBufferUI();
@@ -1289,6 +1384,18 @@
     return null;
   }
 
+  function enforceStepSeekPauseIfNeeded(video) {
+    if (Date.now() < holdPausedUntil && video && !video.paused) {
+      try {
+        video.pause();
+      } catch {
+        // Ignore pause errors.
+      }
+      return true;
+    }
+    return false;
+  }
+
   function attachTrackListeners(video, track) {
     if (!track || observedTracks.has(track)) return;
     if (track.kind && track.kind !== 'subtitles' && track.kind !== 'captions') return;
@@ -1339,7 +1446,12 @@
     });
 
     video.addEventListener('play', () => {
+      if (enforceStepSeekPauseIfNeeded(video)) return;
       scheduleEdgeTabIdleFade();
+    });
+
+    video.addEventListener('playing', () => {
+      enforceStepSeekPauseIfNeeded(video);
     });
 
     video.addEventListener('pause', () => {
@@ -1354,6 +1466,7 @@
           attachTrackListeners(video, tracks[i]);
         }
         syncFullTrackFromVideo(video);
+        updateWrapNudge(video);
       } catch {
         // Ignore restricted textTracks.
       }
@@ -1696,6 +1809,40 @@
     return '';
   }
 
+  function getSentenceMatchKey(str) {
+    if (Store?.normalizeSentenceMatchKey) {
+      return Store.normalizeSentenceMatchKey(str);
+    }
+    return normalizeSubtitleForMatch(str);
+  }
+
+  function findMatchingWholeLineReplies(lineText) {
+    if (episodeAssistantReplies.length === 0) return '';
+    const lineKey = getSentenceMatchKey(lineText);
+    if (!lineKey) return '';
+
+    const matched = [];
+    const seen = new Set();
+    for (let i = 0; i < episodeAssistantReplies.length; i += 1) {
+      const entry = episodeAssistantReplies[i];
+      const reply = String(entry?.replyText || '').trim();
+      if (!reply) continue;
+
+      const entryFocus = String(entry.focus ?? entry.focusSpan ?? '').trim();
+      const entryLineKey =
+        entry.normalizedSubtitle || getSentenceMatchKey(entry.subtitleText || entry.fullLine);
+      const isNoFocusLineMatch = !entryFocus && entryLineKey === lineKey;
+      const isFocusFullLineFallback = Boolean(entryFocus && getSentenceMatchKey(entryFocus) === lineKey);
+      if (!isNoFocusLineMatch && !isFocusFullLineFallback) continue;
+
+      const dedupeKey = reply.toLowerCase();
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      matched.push(reply);
+    }
+    return matched.join('\n\n');
+  }
+
   function buildWiktionaryCandidate(result) {
     const entries = Array.isArray(result?.entries) ? result.entries : [];
     const primary = entries[0];
@@ -1748,6 +1895,8 @@
     if (!lineText) return null;
     const isPhrase = isMultiWordSelection();
     const target = isPhrase ? focusedSpan : lineText;
+    const lineKey = getSentenceMatchKey(lineText);
+    const isWholeLine = !isPhrase || (Boolean(lineKey) && getSentenceMatchKey(target) === lineKey);
     return {
       type: 'phrase',
       target,
@@ -1755,7 +1904,9 @@
       pos: '',
       formNote: '',
       definition: '',
-      aiNote: isPhrase ? findMatchingAssistantReply(target, '') : '',
+      aiNote: isWholeLine
+        ? findMatchingWholeLineReplies(lineText)
+        : findMatchingAssistantReply(target, ''),
       sentence: lineText,
       sentenceTranslation: getCurrentSentenceTranslation(),
       phraseTranslation: isPhrase ? getCachedPhraseTranslation(target, lineText) : '',
@@ -2396,6 +2547,144 @@
     renderCurrentLine(latest);
   }
 
+  function applySeekOnStepUI() {
+    const enabled = Boolean(settingsState.seekOnStep);
+    if (refs?.seekOnStepToggle) {
+      refs.seekOnStepToggle.checked = enabled;
+    }
+    if (refs?.stepSeekBtn) {
+      refs.stepSeekBtn.classList.toggle('wb-active', enabled);
+      refs.stepSeekBtn.setAttribute('aria-pressed', String(enabled));
+      const tip = enabled
+        ? 'Seek video on step: On — stepping moves video to line start'
+        : 'Seek video on step: Off — click to sync timeline with ‹ ›';
+      refs.stepSeekBtn.title = tip;
+      refs.stepSeekBtn.setAttribute('aria-label', tip);
+    }
+  }
+
+  async function setSeekOnStep(enabled, persist = true) {
+    const nextVal = Boolean(enabled);
+    settingsState.seekOnStep = nextVal;
+    if (!nextVal) {
+      cancelPendingStepSeek();
+    }
+    applySeekOnStepUI();
+    if (persist && Store?.saveSettings) {
+      try {
+        await Store.saveSettings({ seekOnStep: nextVal });
+      } catch {
+        // Ignore storage write errors in restricted frames.
+      }
+    }
+  }
+
+  function cancelPendingStepSeek() {
+    if (stepSeekTimer !== null) {
+      clearTimeout(stepSeekTimer);
+      stepSeekTimer = null;
+    }
+    pendingStepSeekTarget = null;
+  }
+
+  function waitForSeekedFrame(video) {
+    return new Promise((resolve) => {
+      if (!video || !video.isConnected) {
+        resolve();
+        return;
+      }
+      let done = false;
+      let timer = null;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        if (timer !== null) clearTimeout(timer);
+        video.removeEventListener('seeked', onSeeked);
+        requestAnimationFrame(() => resolve());
+      };
+      const onSeeked = () => {
+        if ((isOpen || Date.now() < holdPausedUntil) && !video.paused) {
+          try {
+            video.pause();
+          } catch {
+            // Ignore pause errors.
+          }
+        }
+        finish();
+      };
+      video.addEventListener('seeked', onSeeked, { once: true });
+      timer = setTimeout(finish, 900);
+    });
+  }
+
+  function executeVideoSeek(video, targetTime) {
+    if (!video || !video.isConnected || !Number.isFinite(targetTime)) {
+      return Promise.resolve();
+    }
+    const duration = Number(video.duration);
+    const maxTime = Number.isFinite(duration) && duration > 0 ? duration : Infinity;
+    const clamped = Math.min(maxTime, Math.max(0, targetTime));
+    if (!video.paused) {
+      try {
+        video.pause();
+      } catch {
+        // Ignore pause errors.
+      }
+    }
+    if (Math.abs((Number(video.currentTime) || 0) - clamped) < 0.02) {
+      return Promise.resolve();
+    }
+    const waitPromise = waitForSeekedFrame(video).finally(() => {
+      if (pendingSeekWaitPromise === waitPromise) {
+        pendingSeekWaitPromise = null;
+      }
+    });
+    pendingSeekWaitPromise = waitPromise;
+    holdPausedUntil = Math.max(holdPausedUntil, Date.now() + 1200);
+    try {
+      video.currentTime = clamped;
+    } catch {
+      pendingSeekWaitPromise = null;
+      return Promise.resolve();
+    }
+    return waitPromise;
+  }
+
+  function scheduleStepVideoSeek(cue) {
+    if (!settingsState.seekOnStep || !activeVideo || !activeVideo.isConnected) return;
+    const rawStart = Number.isFinite(cue?.startTime) ? cue.startTime : cue?.time;
+    if (!Number.isFinite(rawStart)) return;
+    const target = Math.max(0, rawStart);
+    pendingStepSeekTarget = target;
+    if (stepSeekTimer !== null) {
+      clearTimeout(stepSeekTimer);
+    }
+    stepSeekTimer = setTimeout(() => {
+      stepSeekTimer = null;
+      const nextTarget = pendingStepSeekTarget;
+      pendingStepSeekTarget = null;
+      if (settingsState.seekOnStep && activeVideo && Number.isFinite(nextTarget)) {
+        executeVideoSeek(activeVideo, nextTarget);
+      }
+    }, STEP_SEEK_DEBOUNCE_MS);
+  }
+
+  async function waitForPendingStepSeek() {
+    if (stepSeekTimer !== null && pendingStepSeekTarget !== null) {
+      const target = pendingStepSeekTarget;
+      cancelPendingStepSeek();
+      await executeVideoSeek(activeVideo, target);
+      return;
+    }
+    if (pendingSeekWaitPromise) {
+      await pendingSeekWaitPromise;
+      return;
+    }
+    if (activeVideo?.seeking) {
+      await waitForSeekedFrame(activeVideo);
+    }
+  }
+
   function stepTrackCue(delta) {
     if (!fullTrackCues?.cues?.length || displayedLine?.source === 'manual') return;
     const cues = fullTrackCues.cues;
@@ -2419,6 +2708,7 @@
       refs.divider.textContent = formatTimestamp(nextCue.time);
     }
     renderCurrentLine(nextCue);
+    scheduleStepVideoSeek(nextCue);
   }
 
   function updateMetaAndBufferUI() {
@@ -2455,6 +2745,10 @@
           ? totalTrackCues === 0
           : activeTrackCueIndex >= totalTrackCues - 1);
     }
+    if (refs.stepSeekBtn) {
+      refs.stepSeekBtn.disabled = isManualLine;
+    }
+    applySeekOnStepUI();
 
     refs.recentBtn.textContent = 'Recent';
     refs.recentBtn.classList.toggle('wb-active', isBufferOpen);
@@ -2685,12 +2979,22 @@
     contextMenu.append(contextLogoBtn, contextList);
     contextWrap.append(badge, contextMenu);
 
-    // Close context dropdowns when clicking anywhere else inside the drawer
+    // Close dropdowns/popovers when clicking anywhere else inside the drawer
     drawer.addEventListener('click', (e) => {
       const target = e.target;
       if (isContextMenuOpen) {
         if (!(target instanceof Element && target.closest('.wb-context-wrap'))) {
           setContextMenuOpen(false);
+        }
+      }
+      if (isWrapPopoverOpen) {
+        if (!(target instanceof Element && target.closest('.wb-wrap-popover, .wb-wrap-btn'))) {
+          setWrapPopoverOpen(false);
+        } else if (
+          isWrapHelpPinned &&
+          !(target instanceof Element && target.closest('.wb-wrap-help-wrap'))
+        ) {
+          setWrapHelpPinned(false);
         }
       }
       if (isVaultSourceMenuOpen) {
@@ -2724,7 +3028,102 @@
       title: 'Wrap Episode (Update Show Bible)',
       onClick: handleWrapButtonClick
     });
+    wrapBtn.setAttribute('aria-expanded', 'false');
+    wrapBtn.setAttribute('aria-haspopup', 'dialog');
     wrapBtn.hidden = !activeBibleRecord;
+
+    // Inline Wrap Episode confirmation popover (anchored below header Wrap icon)
+    const wrapPopover = document.createElement('div');
+    wrapPopover.className = 'wb-wrap-popover';
+    wrapPopover.setAttribute('role', 'dialog');
+    wrapPopover.setAttribute('aria-label', 'Confirm Wrap Episode');
+    wrapPopover.setAttribute('aria-hidden', 'true');
+
+    const wrapPopoverCaret = document.createElement('span');
+    wrapPopoverCaret.className = 'wb-wrap-popover-caret';
+    wrapPopoverCaret.setAttribute('aria-hidden', 'true');
+
+    const wrapPopoverHead = document.createElement('div');
+    wrapPopoverHead.className = 'wb-wrap-popover-head';
+
+    const wrapPopoverTitleRow = document.createElement('div');
+    wrapPopoverTitleRow.className = 'wb-wrap-popover-title-row';
+
+    const wrapPopoverTitle = document.createElement('span');
+    wrapPopoverTitle.className = 'wb-wrap-popover-title';
+    wrapPopoverTitle.textContent = 'Wrap Episode';
+
+    const wrapHelpWrap = document.createElement('span');
+    wrapHelpWrap.className = 'wb-wrap-help-wrap';
+
+    const wrapHelpBtn = document.createElement('button');
+    wrapHelpBtn.type = 'button';
+    wrapHelpBtn.className = 'wb-help-icon wb-wrap-help-btn';
+    wrapHelpBtn.textContent = '?';
+    wrapHelpBtn.setAttribute('aria-label', 'About Wrap Episode');
+    wrapHelpBtn.setAttribute('aria-expanded', 'false');
+    wrapHelpBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setWrapHelpPinned(!isWrapHelpPinned);
+    });
+
+    const wrapHelpTooltip = document.createElement('div');
+    wrapHelpTooltip.className = 'wb-wrap-help-tooltip';
+    wrapHelpTooltip.setAttribute('role', 'tooltip');
+
+    const wrapHelpItems = [
+      {
+        lead: 'What it does:',
+        text: "Saves this episode's plot, characters, and dub terms into your Show Bible for future episodes."
+      },
+      {
+        lead: 'When to use it:',
+        text: 'Click at the credits when you finish an episode—live Q&A already reads the current episode up to your pause point.'
+      },
+      {
+        lead: 'Why not early:',
+        text: "Wrapping a fresh episode early can spoil you in the Show Notebook and leak later scenes into chat. Only wrap early to log an episode or movie you've already watched."
+      }
+    ];
+    for (const info of wrapHelpItems) {
+      const row = document.createElement('div');
+      row.className = 'wb-wrap-help-item';
+      const strong = document.createElement('strong');
+      strong.textContent = info.lead;
+      row.append(strong, document.createTextNode(` ${info.text}`));
+      wrapHelpTooltip.appendChild(row);
+    }
+
+    wrapHelpWrap.append(wrapHelpBtn, wrapHelpTooltip);
+    wrapPopoverTitleRow.append(wrapPopoverTitle, wrapHelpWrap);
+    wrapPopoverHead.appendChild(wrapPopoverTitleRow);
+
+    const wrapPopoverMsg = document.createElement('p');
+    wrapPopoverMsg.className = 'wb-wrap-popover-msg';
+
+    const wrapPopoverActions = document.createElement('div');
+    wrapPopoverActions.className = 'wb-wrap-popover-actions';
+
+    const wrapPopoverCancelBtn = document.createElement('button');
+    wrapPopoverCancelBtn.type = 'button';
+    wrapPopoverCancelBtn.className = 'wb-wrap-cancel-btn';
+    wrapPopoverCancelBtn.textContent = 'Cancel';
+    wrapPopoverCancelBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setWrapPopoverOpen(false);
+    });
+
+    const wrapPopoverConfirmBtn = document.createElement('button');
+    wrapPopoverConfirmBtn.type = 'button';
+    wrapPopoverConfirmBtn.className = 'wb-wrap-confirm-btn';
+    wrapPopoverConfirmBtn.textContent = 'Wrap';
+    wrapPopoverConfirmBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      confirmWrapFromPopover();
+    });
+
+    wrapPopoverActions.append(wrapPopoverCancelBtn, wrapPopoverConfirmBtn);
+    wrapPopover.append(wrapPopoverCaret, wrapPopoverHead, wrapPopoverMsg, wrapPopoverActions);
 
     const resetBtn = createIconButton({
       className: 'wb-icon-btn',
@@ -2741,7 +3140,7 @@
     });
 
     actions.append(savedBtn, settingsBtn, wrapBtn, resetBtn, closeBtn);
-    header.append(contextWrap, actions);
+    header.append(contextWrap, actions, wrapPopover);
 
     // Content wrap below the pinned header (anchors the pull-down Settings sheet)
     const contentWrap = document.createElement('div');
@@ -2852,6 +3251,7 @@
       title: 'Previous subtitle line',
       onClick: (e) => {
         e.stopPropagation();
+        e.currentTarget?.blur?.();
         stepTrackCue(-1);
       }
     });
@@ -2863,12 +3263,25 @@
       title: 'Next subtitle line',
       onClick: (e) => {
         e.stopPropagation();
+        e.currentTarget?.blur?.();
         stepTrackCue(1);
       }
     });
     nextCueBtn.disabled = true;
 
-    stepGroup.append(prevCueBtn, nextCueBtn);
+    const stepSeekBtn = createIconButton({
+      className: 'wb-meta-btn wb-step-btn wb-step-seek-btn',
+      icon: ICONS.link,
+      title: 'Seek video on step: Off — click to sync timeline with ‹ ›',
+      onClick: (e) => {
+        e.stopPropagation();
+        e.currentTarget?.blur?.();
+        setSeekOnStep(!settingsState.seekOnStep, true);
+      }
+    });
+    stepSeekBtn.setAttribute('aria-pressed', String(Boolean(settingsState.seekOnStep)));
+
+    stepGroup.append(prevCueBtn, nextCueBtn, stepSeekBtn);
     metaLeft.append(metaInfo, stepGroup);
 
     const metaActions = document.createElement('div');
@@ -3045,7 +3458,74 @@
       setBibleDeleteConfirmOpen(false);
     });
 
-    // Theme section
+    // Pinned 3-tab segmented control bar
+    const settingsTabsBar = document.createElement('div');
+    settingsTabsBar.className = 'wb-settings-tabs-bar';
+    const settingsTabs = document.createElement('div');
+    settingsTabs.className = 'wb-settings-tabs';
+    settingsTabs.setAttribute('role', 'tablist');
+    settingsTabs.setAttribute('aria-label', 'Settings sections');
+
+    const settingsTabButtons = {};
+    const settingsTabDefs = [
+      { id: 'general', label: 'General' },
+      { id: 'ai', label: 'AI' },
+      { id: 'anki', label: 'Anki' }
+    ];
+    for (const tab of settingsTabDefs) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'wb-settings-tab-btn';
+      btn.textContent = tab.label;
+      btn.setAttribute('role', 'tab');
+      btn.dataset.tab = tab.id;
+      const isInitial = tab.id === activeSettingsTab;
+      btn.classList.toggle('wb-active', isInitial);
+      btn.setAttribute('aria-selected', String(isInitial));
+      btn.addEventListener('click', () => setActiveSettingsTab(tab.id));
+      settingsTabButtons[tab.id] = btn;
+      settingsTabs.appendChild(btn);
+    }
+    settingsTabsBar.appendChild(settingsTabs);
+
+    const settingsScroll = document.createElement('div');
+    settingsScroll.className = 'wb-settings-scroll';
+
+    const generalPanel = document.createElement('div');
+    generalPanel.className = 'wb-settings-panel';
+    generalPanel.setAttribute('role', 'tabpanel');
+    generalPanel.dataset.tab = 'general';
+    generalPanel.hidden = activeSettingsTab !== 'general';
+
+    const aiPanel = document.createElement('div');
+    aiPanel.className = 'wb-settings-panel';
+    aiPanel.setAttribute('role', 'tabpanel');
+    aiPanel.dataset.tab = 'ai';
+    aiPanel.hidden = activeSettingsTab !== 'ai';
+
+    const ankiPanel = document.createElement('div');
+    ankiPanel.className = 'wb-settings-panel';
+    ankiPanel.setAttribute('role', 'tabpanel');
+    ankiPanel.dataset.tab = 'anki';
+    ankiPanel.hidden = activeSettingsTab !== 'anki';
+
+    const settingsPanels = {
+      general: generalPanel,
+      ai: aiPanel,
+      anki: ankiPanel
+    };
+
+    const createSettingsField = (labelText, controlEl) => {
+      const field = document.createElement('div');
+      field.className = 'wb-settings-field';
+      const microLabel = document.createElement('div');
+      microLabel.className = 'wb-settings-micro-label';
+      microLabel.textContent = labelText;
+      field.append(microLabel, controlEl);
+      return field;
+    };
+
+    // Theme section (General tab)
     const themeSection = document.createElement('div');
     themeSection.className = 'wb-settings-section';
     const themeLabel = document.createElement('div');
@@ -3085,14 +3565,26 @@
     edgeTabToggleText.textContent = 'Show edge pull-tab (mouse toggle)';
     edgeTabToggleRow.append(edgeTabToggle, edgeTabToggleText);
 
-    themeSection.append(themeLabel, themeGrid, edgeTabToggleRow);
+    const seekOnStepToggleRow = document.createElement('label');
+    seekOnStepToggleRow.className = 'wb-anki-toggle';
+    const seekOnStepToggle = document.createElement('input');
+    seekOnStepToggle.type = 'checkbox';
+    seekOnStepToggle.checked = Boolean(settingsState.seekOnStep);
+    seekOnStepToggle.addEventListener('change', () => {
+      setSeekOnStep(seekOnStepToggle.checked, true);
+    });
+    const seekOnStepToggleText = document.createElement('span');
+    seekOnStepToggleText.textContent = 'Seek video timeline when stepping lines';
+    seekOnStepToggleRow.append(seekOnStepToggle, seekOnStepToggleText);
+
+    themeSection.append(themeLabel, themeGrid, edgeTabToggleRow, seekOnStepToggleRow);
 
     // API Key section
     const apiSection = document.createElement('div');
     apiSection.className = 'wb-settings-section';
     const apiLabel = document.createElement('div');
     apiLabel.className = 'wb-settings-label';
-    apiLabel.textContent = 'API Key';
+    apiLabel.textContent = 'Gemini API Key';
     const apiRow = document.createElement('div');
     apiRow.className = 'wb-settings-row';
     const apiKeyInput = document.createElement('input');
@@ -3173,7 +3665,7 @@
     bibleLabelRow.className = 'wb-settings-label-row';
     const bibleLabel = document.createElement('div');
     bibleLabel.className = 'wb-settings-label';
-    bibleLabel.textContent = 'Saved Context';
+    bibleLabel.textContent = 'Saved Contexts';
 
     const helpWrap = document.createElement('span');
     helpWrap.className = 'wb-help-wrap';
@@ -3197,7 +3689,7 @@
       const nextId = bibleSelect.value;
       settingsState.activeBibleId = nextId;
       setBibleDeleteConfirmOpen(false);
-      disarmWrapButton();
+      setWrapPopoverOpen(false);
       hideMismatchBanner();
       closeSettingsBibleEditor();
       await Store?.saveSettings({ activeBibleId: nextId });
@@ -3320,14 +3812,14 @@
     const bibleSelectCtrl = createStyledSelectWrapper(bibleSelect, 'Active Saved Context');
     bibleSection.append(bibleLabelRow, bibleSelectCtrl.wrap, bibleBtnRow, bibleEditor, bibleStatus);
 
-    // AnkiConnect section (mirrored from popup Settings)
-    const ankiSection = document.createElement('div');
-    ankiSection.className = 'wb-settings-section';
+    // AnkiConnect section — 3 labeled sub-blocks (Anki tab)
+    const ankiConnSection = document.createElement('div');
+    ankiConnSection.className = 'wb-settings-section';
     const ankiHead = document.createElement('div');
     ankiHead.className = 'wb-anki-head';
     const ankiLabel = document.createElement('div');
     ankiLabel.className = 'wb-settings-label';
-    ankiLabel.textContent = 'AnkiConnect';
+    ankiLabel.textContent = 'Connection';
     const ankiStatusPill = document.createElement('span');
     ankiStatusPill.className = 'wb-anki-status-pill';
     ankiStatusPill.textContent = 'Not tested';
@@ -3418,7 +3910,7 @@
     const ankiModelInput = document.createElement('input');
     ankiModelInput.type = 'text';
     ankiModelInput.className = 'wb-settings-input';
-    ankiModelInput.placeholder = 'WatchBuddy';
+    ankiModelInput.placeholder = 'Note type (e.g. WatchBuddy)';
     ankiModelInput.autocomplete = 'off';
     ankiModelInput.spellcheck = false;
     ankiModelInput.setAttribute('aria-label', 'Anki note type');
@@ -3455,19 +3947,40 @@
     ankiStatusText.className = 'wb-settings-status';
 
     const ankiDeckSelectCtrl = createStyledSelectWrapper(ankiDeckSelect, 'Anki target deck');
-    ankiSection.append(
-      ankiHead,
-      ankiUrlRow,
-      ankiDeckSelectCtrl.wrap,
-      ankiSubdeckInput,
+
+    ankiConnSection.append(ankiHead, createSettingsField('AnkiConnect URL', ankiUrlRow));
+
+    const ankiDeckSection = document.createElement('div');
+    ankiDeckSection.className = 'wb-settings-section';
+    const ankiDeckLabel = document.createElement('div');
+    ankiDeckLabel.className = 'wb-settings-label';
+    ankiDeckLabel.textContent = 'Deck Routing';
+    ankiDeckSection.append(
+      ankiDeckLabel,
+      createSettingsField('Parent Deck', ankiDeckSelectCtrl.wrap),
+      createSettingsField('Subdeck Name', ankiSubdeckInput),
       ankiSplitToggle,
-      ankiDeckPreview,
-      ankiModelInput,
+      ankiDeckPreview
+    );
+
+    const ankiCardSection = document.createElement('div');
+    ankiCardSection.className = 'wb-settings-section';
+    const ankiCardLabel = document.createElement('div');
+    ankiCardLabel.className = 'wb-settings-label';
+    ankiCardLabel.textContent = 'Card Options';
+    ankiCardSection.append(
+      ankiCardLabel,
+      createSettingsField('Note Type', ankiModelInput),
       ankiToggle,
       ankiTtsToggle,
       ankiStatusText
     );
-    settingsSheet.append(themeSection, apiSection, modelSection, bibleSection, ankiSection);
+
+    generalPanel.append(themeSection, bibleSection);
+    aiPanel.append(apiSection, modelSection);
+    ankiPanel.append(ankiConnSection, ankiDeckSection, ankiCardSection);
+    settingsScroll.append(generalPanel, aiPanel, ankiPanel);
+    settingsSheet.append(settingsTabsBar, settingsScroll);
 
     // v0.2.0: Bookmarks overlay sheet (toggled via header Bookmark icon)
     const vaultView = document.createElement('div');
@@ -3973,31 +4486,6 @@
       ankiDeleteSeam
     );
 
-    const mismatchBanner = document.createElement('div');
-    mismatchBanner.className = 'wb-mismatch-banner';
-    mismatchBanner.setAttribute('role', 'alert');
-    mismatchBanner.hidden = true;
-    const mismatchText = document.createElement('div');
-    mismatchText.className = 'wb-mismatch-text';
-    const mismatchActions = document.createElement('div');
-    mismatchActions.className = 'wb-mismatch-actions';
-    const mismatchForceBtn = document.createElement('button');
-    mismatchForceBtn.type = 'button';
-    mismatchForceBtn.className = 'wb-mismatch-force-btn';
-    mismatchForceBtn.textContent = 'Wrap anyway';
-    mismatchForceBtn.addEventListener('click', () => {
-      hideMismatchBanner();
-      wrapCurrentEpisode(true);
-    });
-    const mismatchDismissBtn = createIconButton({
-      className: 'wb-icon-btn wb-mismatch-close',
-      icon: ICONS.close,
-      title: 'Dismiss',
-      onClick: hideMismatchBanner
-    });
-    mismatchActions.append(mismatchForceBtn, mismatchDismissBtn);
-    mismatchBanner.append(mismatchText, mismatchActions);
-
     // Show Notebook dropdown sheet (matches Settings overlay backdrop & slide animation)
     const notebookBackdrop = document.createElement('div');
     notebookBackdrop.className = 'wb-notebook-backdrop';
@@ -4104,8 +4592,7 @@
       notebookBackdrop,
       notebookSheet,
       settingsBackdrop,
-      settingsSheet,
-      mismatchBanner
+      settingsSheet
     );
 
     // Toast notification
@@ -4259,8 +4746,12 @@
       ankiBatchDrawer,
       batchDeleteBtn,
       batchSendBtn,
+      settingsScroll,
+      settingsTabButtons,
+      settingsPanels,
       themeButtons,
       edgeTabToggle,
+      seekOnStepToggle,
       apiKeyInput,
       apiKeyStatus,
       modelSelect,
@@ -4292,8 +4783,13 @@
       ankiEnableTts,
       ankiStatusText,
       wrapBtn,
-      mismatchBanner,
-      mismatchText,
+      wrapPopover,
+      wrapPopoverTitle,
+      wrapPopoverMsg,
+      wrapPopoverCancelBtn,
+      wrapPopoverConfirmBtn,
+      wrapHelpWrap,
+      wrapHelpBtn,
       bodyContainer,
       body,
       subtitleZone,
@@ -4315,6 +4811,7 @@
       stepGroup,
       prevCueBtn,
       nextCueBtn,
+      stepSeekBtn,
       recentBtn,
       manualToggleBtn,
       manualBox,
@@ -4328,6 +4825,7 @@
 
     applyTheme(currentTheme, false);
     applyBadgeName(activeBibleName);
+    applySeekOnStepUI();
     syncAllBookmarkButtons();
   }
 
@@ -4750,6 +5248,7 @@
     if (!refs?.vaultView || !refs?.savedBtn) return;
     if (isVaultOpen) {
       setContextMenuOpen(false);
+      setWrapPopoverOpen(false);
       setSettingsOpen(false);
       setNotebookOpen(false);
     } else {
@@ -4983,6 +5482,27 @@
     }
   }
 
+  function getLocalCalendarDayKey(ts) {
+    const d = new Date(Number.isFinite(ts) ? ts : Date.now());
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  function formatBookmarkDateDivider(ts) {
+    const d = new Date(Number.isFinite(ts) ? ts : Date.now());
+    const now = new Date();
+    const itemMidnight = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const diffDays = Math.round((todayMidnight - itemMidnight) / 86400000);
+    const shortDate = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    if (diffDays === 0) return `Today · ${shortDate}`;
+    if (diffDays === 1) return `Yesterday · ${shortDate}`;
+    if (d.getFullYear() === now.getFullYear()) return shortDate;
+    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  }
+
   function renderDrawerVault() {
     if (!refs?.vaultList || !Store?.filterSavedItems) return;
 
@@ -5082,7 +5602,18 @@
 
     updateDrawerBatchBar(filtered);
 
+    let lastDayKey = '';
     for (const item of filtered) {
+      const dayKey = getLocalCalendarDayKey(item.savedAt);
+      if (dayKey !== lastDayKey) {
+        lastDayKey = dayKey;
+        const dateDivider = document.createElement('div');
+        dateDivider.className = 'wb-vault-date-divider';
+        dateDivider.setAttribute('role', 'separator');
+        dateDivider.textContent = formatBookmarkDateDivider(item.savedAt);
+        refs.vaultList.appendChild(dateDivider);
+      }
+
       const isExpanded = expandedVaultIds.has(item.id);
       const card = document.createElement('article');
       card.className = isExpanded ? 'wb-vault-card wb-expanded' : 'wb-vault-card';
@@ -5149,19 +5680,24 @@
         summary.appendChild(preview);
       }
 
-      const metaRow = document.createElement('div');
-      metaRow.className = 'wb-vault-meta';
-      const sourceTag = document.createElement('span');
-      sourceTag.className = 'wb-vault-source';
-      sourceTag.textContent = item.source || 'General Russian';
-      metaRow.appendChild(sourceTag);
-      if (item.timestamp) {
-        const tsTag = document.createElement('span');
-        tsTag.className = 'wb-vault-time';
-        tsTag.textContent = item.timestamp;
-        metaRow.appendChild(tsTag);
+      const showSourcePill = !vaultSourceFilter;
+      if (showSourcePill || item.timestamp) {
+        const metaRow = document.createElement('div');
+        metaRow.className = 'wb-vault-meta';
+        if (showSourcePill) {
+          const sourceTag = document.createElement('span');
+          sourceTag.className = 'wb-vault-source';
+          sourceTag.textContent = item.source || 'General Russian';
+          metaRow.appendChild(sourceTag);
+        }
+        if (item.timestamp) {
+          const tsTag = document.createElement('span');
+          tsTag.className = 'wb-vault-time';
+          tsTag.textContent = item.timestamp;
+          metaRow.appendChild(tsTag);
+        }
+        summary.appendChild(metaRow);
       }
-      summary.appendChild(metaRow);
 
       const details = document.createElement('div');
       details.className = 'wb-vault-details';
@@ -5774,6 +6310,7 @@
     if (refs.edgeTabToggle) {
       refs.edgeTabToggle.checked = settingsState.showEdgeTab !== false;
     }
+    applySeekOnStepUI();
     if (shadow?.activeElement !== refs.apiKeyInput) {
       refs.apiKeyInput.value = settingsState.apiKey;
     }
@@ -5830,7 +6367,7 @@
       btn.addEventListener('click', async () => {
         settingsState.activeBibleId = opt.id;
         activeBibleRecord = resolveActiveBibleRecordFromStorage(settingsState.showBibles, opt.id);
-        disarmWrapButton();
+        setWrapPopoverOpen(false);
         hideMismatchBanner();
         updateWrapNudge(activeVideo);
         suppressBadgeSyncUntil = Date.now() + 400;
@@ -5867,6 +6404,7 @@
       badgeRevealTimer = null;
     }
     if (isContextMenuOpen) {
+      setWrapPopoverOpen(false);
       setNotebookOpen(false);
       setSettingsOpen(false);
       setVaultOpen(false);
@@ -6094,6 +6632,7 @@
     if (!refs?.notebookSheet || !refs?.notebookBackdrop || !refs?.notebookBtn) return;
     if (isNotebookOpen) {
       setContextMenuOpen(false);
+      setWrapPopoverOpen(false);
       setSettingsOpen(false);
       setVaultOpen(false);
       renderNotebookSheet();
@@ -6109,13 +6648,37 @@
     }
   }
 
+  function setActiveSettingsTab(tabId) {
+    const nextTab = tabId === 'ai' || tabId === 'anki' ? tabId : 'general';
+    activeSettingsTab = nextTab;
+    closeAllStyledSelects();
+    setBibleDeleteConfirmOpen(false);
+    if (refs?.settingsTabButtons) {
+      for (const [id, btn] of Object.entries(refs.settingsTabButtons)) {
+        const isActive = id === nextTab;
+        btn.classList.toggle('wb-active', isActive);
+        btn.setAttribute('aria-selected', String(isActive));
+      }
+    }
+    if (refs?.settingsPanels) {
+      for (const [id, panel] of Object.entries(refs.settingsPanels)) {
+        panel.hidden = id !== nextTab;
+      }
+    }
+    if (refs?.settingsScroll) {
+      refs.settingsScroll.scrollTop = 0;
+    }
+  }
+
   function setSettingsOpen(open) {
     isSettingsOpen = Boolean(open);
     if (!refs?.settingsSheet) return;
     if (isSettingsOpen) {
       setContextMenuOpen(false);
+      setWrapPopoverOpen(false);
       setNotebookOpen(false);
       setVaultOpen(false);
+      setActiveSettingsTab(activeSettingsTab);
     }
     refs.settingsBtn.classList.toggle('wb-active', isSettingsOpen);
     refs.settingsBtn.setAttribute('aria-expanded', String(isSettingsOpen));
@@ -6461,9 +7024,15 @@
       role === 'user' ? 'You' : role === 'error' ? 'Watch Buddy · Error' : 'Watch Buddy';
 
     if (role === 'assistant') {
+      const rawSubtitle = String(options.subtitleText || options.fullLine || '').trim();
+      const focusVal = String(options.focusSpan || '').trim();
       episodeAssistantReplies.push({
-        focusSpan: String(options.focusSpan || '').trim(),
-        fullLine: String(options.fullLine || '').trim(),
+        focus: focusVal || null,
+        focusSpan: focusVal,
+        fullLine: rawSubtitle,
+        subtitleText: rawSubtitle,
+        normalizedSubtitle: getSentenceMatchKey(rawSubtitle),
+        timestamp: String(options.timestamp || '').trim(),
         replyText: String(text || '').trim()
       });
       const head = document.createElement('div');
@@ -6563,8 +7132,12 @@
           for (const turn of turns) {
             if (turn.role === 'user') {
               lastUserTurn = turn;
+              const userLine = turn.fullLine || '';
               appendMessage('user', turn.displayQuestion || turn.text, {
-                focusSpan: turn.focusedSpan || ''
+                focusSpan: turn.focusedSpan || '',
+                fullLine: userLine,
+                subtitleText: userLine,
+                timestamp: turn.timestamp || ''
               });
             } else if (turn.role === 'model') {
               let fallbackLine = '';
@@ -6577,9 +7150,11 @@
                   }
                 }
               }
+              const resolvedLine = turn.fullLine || lastUserTurn?.fullLine || fallbackLine;
               appendMessage('assistant', turn.text, {
                 focusSpan: lastUserTurn?.focusedSpan || '',
-                fullLine: turn.fullLine || lastUserTurn?.fullLine || fallbackLine,
+                fullLine: resolvedLine,
+                subtitleText: resolvedLine,
                 sentenceTranslation:
                   turn.sentenceTranslation || lastUserTurn?.sentenceTranslation || '',
                 source: turn.source || lastUserTurn?.source || '',
@@ -6596,7 +7171,7 @@
     }
   }
 
-  function submitMessage() {
+  async function submitMessage() {
     if (!refs?.input || isGeminiLoading) return;
     let text = refs.input.value.trim();
 
@@ -6617,11 +7192,19 @@
 
     refs.input.value = '';
     autoResizeInput();
-    appendMessage('user', text, { focusSpan: sentFocus });
+    appendMessage('user', text, {
+      focusSpan: sentFocus,
+      fullLine: sentFullLine,
+      subtitleText: sentFullLine,
+      timestamp: sentTimestamp
+    });
 
     isGeminiLoading = true;
     refs.sendBtn.disabled = true;
     const loadingEl = appendLoadingBubble();
+
+    await waitForPendingStepSeek();
+    if (!isGeminiLoading) return;
 
     try {
       chrome.runtime.sendMessage(
@@ -6651,15 +7234,17 @@
           appendMessage('assistant', response.reply, {
             focusSpan: sentFocus,
             fullLine: sentFullLine,
+            subtitleText: sentFullLine,
             sentenceTranslation: sentTranslation,
             source: sentSource,
             timestamp: sentTimestamp,
             displayQuestion: text
           });
-          if (sentFocus && Store?.enrichUnsyncedSavedItem) {
-            const cachedLemma = isSingleWordText(sentFocus)
-              ? dictCache.get(sentFocus.toLowerCase())?.entries?.[0]?.lemma || ''
-              : '';
+          if ((sentFocus || sentFullLine) && Store?.enrichUnsyncedSavedItem) {
+            const cachedLemma =
+              sentFocus && isSingleWordText(sentFocus)
+                ? dictCache.get(sentFocus.toLowerCase())?.entries?.[0]?.lemma || ''
+                : '';
             Store.enrichUnsyncedSavedItem({
               focusSpan: sentFocus,
               lemma: cachedLemma,
@@ -6687,21 +7272,22 @@
     }
   }
 
-  function buildWrapTranscript(video) {
+  function buildWrapTranscript(video, { forceFullTranscript = false } = {}) {
     const duration = Number(video?.duration);
     const currentTime = Number(video?.currentTime);
     const pastEightyFive =
       Number.isFinite(duration) && duration > 0 && Number.isFinite(currentTime)
         ? currentTime / duration >= 0.85
         : false;
+    const useFull = Boolean(forceFullTranscript || pastEightyFive);
     const cap =
-      Number.isFinite(currentTime) && !pastEightyFive
+      Number.isFinite(currentTime) && !useFull
         ? currentTime
         : Infinity;
 
     let cues = [];
     if (fullTrackCues && Array.isArray(fullTrackCues.cues) && fullTrackCues.cues.length > 0) {
-      cues = pastEightyFive
+      cues = useFull
         ? fullTrackCues.cues.slice()
         : fullTrackCues.cues.filter((entry) => entry.time <= cap);
     } else {
@@ -6725,64 +7311,178 @@
   }
 
   function hideMismatchBanner() {
-    if (refs?.mismatchBanner) {
-      refs.mismatchBanner.hidden = true;
+    if (isWrapPopoverOpen && wrapPopoverMode === 'mismatch') {
+      setWrapPopoverOpen(false);
     }
   }
 
-  function showMismatchBanner(bibleName, reason) {
-    if (!refs?.mismatchBanner || !refs?.mismatchText) return;
-    const cleanReason = String(reason || '').trim() || 'Transcript does not seem to match this Show Bible.';
-    refs.mismatchText.textContent = `Doesn't look like ${bibleName || 'this Show Bible'} — ${cleanReason}`;
-    refs.mismatchBanner.hidden = false;
+  function setWrapHelpPinned(pinned) {
+    isWrapHelpPinned = Boolean(pinned);
+    if (refs?.wrapHelpWrap) {
+      refs.wrapHelpWrap.classList.toggle('wb-help-pinned', isWrapHelpPinned);
+    }
+    if (refs?.wrapHelpBtn) {
+      refs.wrapHelpBtn.setAttribute('aria-expanded', String(isWrapHelpPinned));
+    }
   }
 
-  function disarmWrapButton() {
-    isWrapArmed = false;
-    if (wrapArmTimer) {
-      clearTimeout(wrapArmTimer);
-      wrapArmTimer = null;
+  function getWrapPopoverState(video = activeVideo) {
+    if (!activeBibleRecord) {
+      return {
+        mode: 'no-context',
+        title: 'Wrap Episode',
+        message: 'Select or create a Saved Context in Settings to wrap an episode.',
+        confirmLabel: '',
+        canConfirm: false,
+        fullTranscript: false,
+        isRewrap: false
+      };
     }
-    if (refs?.wrapBtn) {
-      refs.wrapBtn.classList.remove('wb-wrap-armed');
+
+    const alreadyWrapped = isCurrentEpisodeWrapped(activeBibleRecord);
+
+    const duration = Number(video?.duration);
+    const currentTime = Number(video?.currentTime);
+    const hasProgress =
+      Number.isFinite(duration) && duration > 0 && Number.isFinite(currentTime) && currentTime >= 0;
+    const ratio = hasProgress ? Math.min(1, Math.max(0, currentTime / duration)) : null;
+    const pct = ratio !== null ? Math.round(ratio * 100) : null;
+
+    if (alreadyWrapped) {
+      return {
+        mode: 'already-wrapped',
+        title: 'Wrap Episode',
+        message: 'Already wrapped this episode — wrap again?',
+        confirmLabel: 'Wrap Again',
+        canConfirm: true,
+        fullTranscript: true,
+        isRewrap: true
+      };
     }
-    updateWrapNudge(activeVideo);
+
+    if (ratio !== null && ratio < 0.85) {
+      return {
+        mode: 'early',
+        title: 'Wrap Episode',
+        message: `Only ${pct}% watched — wrap the full transcript anyway?`,
+        confirmLabel: 'Wrap Full',
+        canConfirm: true,
+        fullTranscript: true,
+        isRewrap: false
+      };
+    }
+
+    const epPart = activeBibleRecord.currentEpisode ? ` (${activeBibleRecord.currentEpisode})` : '';
+    return {
+      mode: 'normal',
+      title: 'Wrap Episode',
+      message: `Wrap into ${activeBibleRecord.name}${epPart}?`,
+      confirmLabel: 'Wrap',
+      canConfirm: true,
+      fullTranscript: true,
+      isRewrap: false
+    };
   }
 
-  function handleWrapButtonClick() {
-    if (isWrappingEpisode || !activeBibleRecord) return;
-    if (isWrapArmed) {
-      disarmWrapButton();
-      wrapCurrentEpisode(false);
+  function setWrapPopoverOpen(open, override = null) {
+    const nextOpen = Boolean(open);
+    if (!refs?.wrapPopover || !refs?.wrapBtn) {
+      isWrapPopoverOpen = false;
+      isWrapHelpPinned = false;
       return;
     }
-    isWrapArmed = true;
-    const ep = activeBibleRecord.currentEpisode ? ` (${activeBibleRecord.currentEpisode})` : '';
-    if (refs?.wrapBtn) {
-      refs.wrapBtn.classList.add('wb-wrap-armed');
-      const tip = `Click again to wrap ${activeBibleRecord.name}${ep}`;
-      refs.wrapBtn.title = tip;
-      refs.wrapBtn.setAttribute('aria-label', tip);
+
+    if (!nextOpen) {
+      isWrapPopoverOpen = false;
+      setWrapHelpPinned(false);
+      refs.wrapPopover.classList.remove('wb-wrap-popover-open');
+      refs.wrapPopover.setAttribute('aria-hidden', 'true');
+      refs.wrapBtn.classList.remove('wb-active');
+      refs.wrapBtn.setAttribute('aria-expanded', 'false');
+      updateWrapNudge(activeVideo);
+      return;
     }
-    showToast(`Click Wrap again to update ${activeBibleRecord.name}${ep}`);
-    if (wrapArmTimer) clearTimeout(wrapArmTimer);
-    wrapArmTimer = setTimeout(() => {
-      wrapArmTimer = null;
-      disarmWrapButton();
-    }, 4000);
+
+    setContextMenuOpen(false);
+    setVaultSourceMenuOpen(false);
+    setBibleDeleteConfirmOpen(false);
+
+    const state =
+      override?.mode === 'mismatch'
+        ? {
+            mode: 'mismatch',
+            title: 'Context Mismatch',
+            message: `Doesn't look like ${override.bibleName || activeBibleRecord?.name || 'this Show Bible'} — ${
+              String(override.reason || '').trim() ||
+              'Transcript does not seem to match this Show Bible.'
+            }`,
+            confirmLabel: 'Wrap Anyway',
+            canConfirm: true,
+            fullTranscript: lastWrapFullTranscript,
+            isRewrap: lastWrapIsRewrap
+          }
+        : getWrapPopoverState(activeVideo);
+
+    wrapPopoverMode = state.mode;
+    wrapPendingFullTranscript = Boolean(state.fullTranscript);
+    wrapPendingIsRewrap = Boolean(state.isRewrap);
+    isWrapPopoverOpen = true;
+    setWrapHelpPinned(false);
+
+    if (refs.wrapPopoverTitle) {
+      refs.wrapPopoverTitle.textContent = state.title;
+    }
+    if (refs.wrapPopoverMsg) {
+      refs.wrapPopoverMsg.textContent = state.message;
+    }
+    if (refs.wrapPopoverConfirmBtn) {
+      refs.wrapPopoverConfirmBtn.hidden = !state.canConfirm;
+      refs.wrapPopoverConfirmBtn.textContent = state.confirmLabel;
+    }
+    if (refs.wrapPopoverCancelBtn) {
+      refs.wrapPopoverCancelBtn.textContent = state.canConfirm ? 'Cancel' : 'Close';
+    }
+
+    refs.wrapPopover.classList.add('wb-wrap-popover-open');
+    refs.wrapPopover.setAttribute('aria-hidden', 'false');
+    refs.wrapBtn.classList.add('wb-active');
+    refs.wrapBtn.setAttribute('aria-expanded', 'true');
   }
 
-  function wrapCurrentEpisode(forceWrap = false) {
+  function handleWrapButtonClick(e) {
+    e?.stopPropagation?.();
+    if (isWrappingEpisode) return;
+    setWrapPopoverOpen(!isWrapPopoverOpen);
+  }
+
+  function confirmWrapFromPopover() {
+    if (isWrappingEpisode) return;
+    if (!activeBibleRecord) {
+      setWrapPopoverOpen(false);
+      return;
+    }
+    const isForce = wrapPopoverMode === 'mismatch';
+    const useFull = wrapPendingFullTranscript;
+    const isRewrap = wrapPendingIsRewrap;
+    setWrapPopoverOpen(false);
+    wrapCurrentEpisode({ forceWrap: isForce, fullTranscript: useFull, isRewrap });
+  }
+
+  function wrapCurrentEpisode({ forceWrap = false, fullTranscript = false, isRewrap = false } = {}) {
     if (isWrappingEpisode || !activeBibleRecord) return;
-    hideMismatchBanner();
-    disarmWrapButton();
+    setWrapPopoverOpen(false);
+    lastWrapFullTranscript = Boolean(fullTranscript);
+    lastWrapIsRewrap = Boolean(isRewrap);
     isWrappingEpisode = true;
     if (refs?.wrapBtn) refs.wrapBtn.disabled = true;
     showToast('Updating Show Bible…');
 
-    const transcript = buildWrapTranscript(activeVideo);
+    const transcript = buildWrapTranscript(activeVideo, {
+      forceFullTranscript: Boolean(fullTranscript)
+    });
     const bibleId = activeBibleRecord?.id || settingsState.activeBibleId || '';
     const currentEpisode = activeBibleRecord?.currentEpisode || '';
+    const episodeKey = getCurrentEpisodeKey();
 
     try {
       chrome.runtime.sendMessage(
@@ -6790,7 +7490,10 @@
           type: 'WRAP_EPISODE',
           bibleId,
           currentEpisode,
+          episodeKey,
+          isRewrap: Boolean(isRewrap),
           transcript,
+          fullTranscript: Boolean(fullTranscript),
           forceWrap: Boolean(forceWrap),
           pageUrl: location.href,
           tabUrl: location.href,
@@ -6809,7 +7512,11 @@
             return;
           }
           if (response.status === 'mismatch') {
-            showMismatchBanner(response.bibleName || activeBibleRecord?.name, response.reason);
+            setWrapPopoverOpen(true, {
+              mode: 'mismatch',
+              bibleName: response.bibleName || activeBibleRecord?.name,
+              reason: response.reason
+            });
             return;
           }
 
@@ -6825,7 +7532,13 @@
 
           const wrappedLabel = response.wrappedEpisode || '';
           const nextLabel = response.nextEpisode || '';
-          if (wrappedLabel && nextLabel && nextLabel !== wrappedLabel) {
+          if (response.isRewrap) {
+            if (wrappedLabel) {
+              showToast(`Re-wrapped ${wrappedLabel} → Show Bible updated`);
+            } else {
+              showToast(`Show Bible re-wrapped: ${response.bibleName}`);
+            }
+          } else if (wrappedLabel && nextLabel && nextLabel !== wrappedLabel) {
             showToast(`Wrapped ${wrappedLabel} → Show Bible updated (next: ${nextLabel})`);
           } else if (wrappedLabel) {
             showToast(`Wrapped ${wrappedLabel} → Show Bible updated`);
@@ -6955,7 +7668,12 @@
     isOpen = false;
     openedViaEdgeTab = false;
     isManualOpen = false;
+    const video = activeVideo && activeVideo.isConnected ? activeVideo : null;
+    const shouldResume = Boolean(pausedByExtension);
+    const pendingTarget = stepSeekTimer !== null ? pendingStepSeekTarget : null;
+    pausedByExtension = false;
     activeTrackCueIndex = -1;
+    cancelPendingStepSeek();
     if (introTimer) {
       clearTimeout(introTimer);
       introTimer = null;
@@ -6965,7 +7683,7 @@
     setNotebookOpen(false);
     setSettingsOpen(false);
     setVaultOpen(false);
-    disarmWrapButton();
+    setWrapPopoverOpen(false);
     translationReqId += 1;
     clearTokenSelection();
     refs?.manualBox && (refs.manualBox.hidden = true);
@@ -6976,12 +7694,64 @@
       exitTheaterFallback(true);
     }
 
-    if (pausedByExtension && activeVideo && activeVideo.isConnected) {
-      const playPromise = activeVideo.play?.();
-      if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch(() => {});
+    if (shouldResume && video) {
+      holdPausedUntil = 0;
+      const resumePlay = () => {
+        if (!isOpen && video.isConnected) {
+          const playPromise = video.play?.();
+          if (playPromise && typeof playPromise.catch === 'function') {
+            playPromise.catch(() => {});
+          }
+        }
+      };
+      const waitAndResume = () => {
+        let done = false;
+        let timer = null;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          if (timer !== null) clearTimeout(timer);
+          video.removeEventListener('seeked', onSeeked);
+          resumePlay();
+        };
+        const onSeeked = () => finish();
+        video.addEventListener('seeked', onSeeked, { once: true });
+        timer = setTimeout(finish, 500);
+      };
+      if (pendingTarget !== null) {
+        const duration = Number(video.duration);
+        const maxTime = Number.isFinite(duration) && duration > 0 ? duration : Infinity;
+        const clamped = Math.min(maxTime, Math.max(0, pendingTarget));
+        if (Math.abs((Number(video.currentTime) || 0) - clamped) >= 0.02) {
+          waitAndResume();
+          try {
+            video.currentTime = clamped;
+          } catch {
+            resumePlay();
+          }
+        } else if (video.seeking) {
+          waitAndResume();
+        } else {
+          resumePlay();
+        }
+      } else if (video.seeking) {
+        waitAndResume();
+      } else {
+        resumePlay();
       }
-      pausedByExtension = false;
+    } else if (!shouldResume && video) {
+      if (pendingTarget !== null) {
+        executeVideoSeek(video, pendingTarget);
+      } else if (video.seeking || Date.now() < holdPausedUntil) {
+        holdPausedUntil = Math.max(holdPausedUntil, Date.now() + 800);
+        if (!video.paused) {
+          try {
+            video.pause();
+          } catch {
+            // Ignore pause errors.
+          }
+        }
+      }
     }
     syncEdgeTabVisibility();
   }
@@ -7018,11 +7788,69 @@
     return isCtrlSpace || isCtrlShiftA;
   }
 
+  function getDeepActiveElement() {
+    let el = document.activeElement;
+    while (el && el.shadowRoot && el.shadowRoot.activeElement) {
+      el = el.shadowRoot.activeElement;
+    }
+    return el;
+  }
+
+  function canStepWithArrowKeys(e) {
+    if (!isOpen) return false;
+    if (
+      e.key !== 'ArrowLeft' &&
+      e.key !== 'ArrowRight'
+    ) {
+      return false;
+    }
+    if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) {
+      return false;
+    }
+    if (
+      isSettingsOpen ||
+      isVaultOpen ||
+      isNotebookOpen ||
+      isContextMenuOpen ||
+      isWrapPopoverOpen ||
+      isManualOpen
+    ) {
+      return false;
+    }
+    if (!fullTrackCues?.cues?.length || displayedLine?.source === 'manual') {
+      return false;
+    }
+
+    const activeEl = getDeepActiveElement();
+    if (activeEl && activeEl === refs?.input) {
+      return refs.input.value.length === 0;
+    }
+    if (
+      activeEl instanceof Element &&
+      (activeEl.matches('input, textarea, select') || activeEl.isContentEditable)
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  function armSpaceKeyUpSuppression() {
+    suppressNextSpaceKeyUp = true;
+    if (suppressSpaceKeyUpTimer !== null) {
+      clearTimeout(suppressSpaceKeyUpTimer);
+    }
+    suppressSpaceKeyUpTimer = setTimeout(() => {
+      suppressSpaceKeyUpTimer = null;
+      suppressNextSpaceKeyUp = false;
+    }, 700);
+  }
+
   function handleKeyDown(e) {
     // Ctrl + Space (or Ctrl + Shift + A fallback): toggle drawer and pause/resume video
     if (isToggleShortcut(e)) {
       const hasVideo = Boolean(findActiveVideo());
       if (hasVideo || isOpen) {
+        if (e.code === 'Space') armSpaceKeyUpSuppression();
         e.preventDefault();
         e.stopPropagation();
         e.stopImmediatePropagation();
@@ -7031,9 +7859,19 @@
       }
 
       if (document.querySelectorAll('iframe').length > 0) {
+        if (e.code === 'Space') armSpaceKeyUpSuppression();
         e.preventDefault();
         forwardToggleToIframes();
       }
+      return;
+    }
+
+    // ArrowLeft / ArrowRight: step subtitle lines when drawer is open on main view
+    if (canStepWithArrowKeys(e)) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      stepTrackCue(e.key === 'ArrowLeft' ? -1 : 1);
       return;
     }
 
@@ -7044,6 +7882,10 @@
       e.stopImmediatePropagation();
       if (isContextMenuOpen) {
         setContextMenuOpen(false);
+        return;
+      }
+      if (isWrapPopoverOpen) {
+        setWrapPopoverOpen(false);
         return;
       }
       if (isNotebookOpen) {
@@ -7144,14 +7986,17 @@
   }
 
   function handleKeyUp(e) {
-    if (
-      e.ctrlKey &&
-      !e.shiftKey &&
-      !e.altKey &&
-      !e.metaKey &&
-      e.code === 'Space' &&
-      (Boolean(findActiveVideo()) || isOpen)
-    ) {
+    const isCtrlSpaceUp =
+      e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && e.code === 'Space';
+    const isArmedSpaceUp = suppressNextSpaceKeyUp && e.code === 'Space';
+    if (isArmedSpaceUp) {
+      suppressNextSpaceKeyUp = false;
+      if (suppressSpaceKeyUpTimer !== null) {
+        clearTimeout(suppressSpaceKeyUpTimer);
+        suppressSpaceKeyUpTimer = null;
+      }
+    }
+    if ((isArmedSpaceUp || isCtrlSpaceUp) && (Boolean(findActiveVideo()) || isOpen)) {
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();

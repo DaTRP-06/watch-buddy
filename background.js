@@ -634,6 +634,21 @@ async function handleGeminiWrapEpisode(message, sender) {
   const episodeUrl = Store.normalizeEpisodeUrl(
     message?.pageUrl || sender?.tab?.url || message?.tabUrl || ''
   );
+  const episodeKey = Store.normalizeWrappedKey(
+    message?.episodeKey || (episodeUrl ? `url:${episodeUrl}` : '')
+  );
+  const isAlreadyWrapped = Store.isEpisodeWrapped(activeBible, {
+    episodeKey,
+    pageUrl: episodeUrl
+  });
+  const isRewrap = Boolean(message?.isRewrap || isAlreadyWrapped);
+  const isRedoOfLastWrap = Boolean(
+    isRewrap &&
+      episodeKey &&
+      activeBible.lastWrappedEpisodeKey &&
+      episodeKey === activeBible.lastWrappedEpisodeKey &&
+      (Boolean(activeBible.previousContent) || Boolean(activeBible.previousEpisode))
+  );
   const rawTurns = Array.isArray(message?.chatHistory)
     ? message.chatHistory
     : (await Store.getEpisodeSession(episodeUrl)).turns;
@@ -649,8 +664,12 @@ async function handleGeminiWrapEpisode(message, sender) {
     };
   }
 
-  const wrappedEpisode =
-    typeof message?.currentEpisode === 'string'
+  const baseBibleContent = isRedoOfLastWrap
+    ? activeBible.previousContent || ''
+    : activeBible.content || '';
+  const wrappedEpisode = isRedoOfLastWrap
+    ? activeBible.previousEpisode || activeBible.currentEpisode || ''
+    : typeof message?.currentEpisode === 'string'
       ? message.currentEpisode.trim()
       : String(activeBible.currentEpisode || '').trim();
 
@@ -666,6 +685,7 @@ async function handleGeminiWrapEpisode(message, sender) {
     : '(No questions asked in this episode.)';
 
   const forceWrap = Boolean(message?.forceWrap);
+  const isFullTranscript = Boolean(message?.fullTranscript);
   const episodeContextLabel = wrappedEpisode || 'this episode';
   const mismatchGuardBlock = forceWrap
     ? ''
@@ -695,8 +715,8 @@ CONSOLIDATE IN PLACE — do NOT blindly append paragraphs. Keep the entire Show 
 (Add notable Russian names, military/world terms, or recurring vocab/idioms from the episode or Q&As without duplicates.)`;
 
   const wrapPrompt = [
-    `EXISTING SHOW BIBLE (${activeBible.name}${wrappedEpisode ? ` · ${wrappedEpisode}` : ''}):\n${activeBible.content || '(empty)'}`,
-    `EPISODE TRANSCRIPT (${episodeContextLabel}):\n${rawTranscript}`,
+    `EXISTING SHOW BIBLE (${activeBible.name}${wrappedEpisode ? ` · ${wrappedEpisode}` : ''}):\n${baseBibleContent || '(empty)'}`,
+    `EPISODE TRANSCRIPT (${episodeContextLabel}${isFullTranscript ? ' — full episode transcript' : ''}):\n${rawTranscript}`,
     `EPISODE Q&A LOG:\n${qaLog}`,
     `Consolidate and update the Show Bible Markdown in place for after ${episodeContextLabel}.`
   ].join('\n\n');
@@ -722,16 +742,31 @@ CONSOLIDATE IN PLACE — do NOT blindly append paragraphs. Keep the entire Show 
     }
   }
 
-  const nextEpisode = Store.incrementEpisodeLabel(wrappedEpisode);
+  const nextEpisode = isRewrap
+    ? String(activeBible.currentEpisode || '').trim()
+    : Store.incrementEpisodeLabel(wrappedEpisode);
+  const nextPreviousContent = isRedoOfLastWrap
+    ? activeBible.previousContent || ''
+    : activeBible.content || '';
+  const nextPreviousEpisode = isRedoOfLastWrap
+    ? activeBible.previousEpisode || ''
+    : isRewrap
+      ? String(activeBible.currentEpisode || '').trim()
+      : wrappedEpisode;
+  const nextLastWrappedEpisodeKey = isRedoOfLastWrap
+    ? activeBible.lastWrappedEpisodeKey
+    : episodeKey;
+  const keyToRecord = episodeKey || (episodeUrl ? `url:${episodeUrl}` : '');
   const nextWrappedUrls = (Array.isArray(activeBible.wrappedUrls) ? activeBible.wrappedUrls : [])
-    .concat(episodeUrl ? [episodeUrl] : []);
+    .concat(keyToRecord ? [keyToRecord] : []);
 
   const saved = await Store.upsertShowBible({
     id: activeBible.id,
     name: activeBible.name,
     content: cleanMarkdown,
-    previousContent: activeBible.content || '',
-    previousEpisode: wrappedEpisode,
+    previousContent: nextPreviousContent,
+    previousEpisode: nextPreviousEpisode,
+    lastWrappedEpisodeKey: nextLastWrappedEpisodeKey,
     currentEpisode: nextEpisode,
     wrappedUrls: nextWrappedUrls
   });
@@ -741,6 +776,8 @@ CONSOLIDATE IN PLACE — do NOT blindly append paragraphs. Keep the entire Show 
     bibleName: saved?.name || activeBible.name,
     wrappedEpisode,
     nextEpisode,
+    isRewrap,
+    episodeKey,
     episodeUrl
   };
 }
