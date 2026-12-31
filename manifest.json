@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Watch Buddy",
-  "version": "0.1.2",
+  "version": "0.2.8",
   "description": "Lightweight Russian study companion over fullscreen video.",
   "permissions": [
     "storage",
@@ -11,7 +11,8 @@
   "host_permissions": [
     "https://generativelanguage.googleapis.com/*",
     "https://en.wiktionary.org/*",
-    "https://translate.googleapis.com/*"
+    "https://translate.googleapis.com/*",
+    "http://127.0.0.1:8765/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -60,7 +61,12 @@
     {
       "resources": [
         "drawer.css",
-        "assets/logo.png"
+        "assets/logo.png",
+        "assets/anki-badge-light.png",
+        "assets/anki-badge-dark.png",
+        "assets/anki-icon.png",
+        "assets/anki-wordmark-light.png",
+        "assets/anki-wordmark-dark.png"
       ],
       "matches": [
         "<all_urls>"
