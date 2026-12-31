@@ -37,7 +37,7 @@ watch-buddy/
   - `subtitle_hook.js` (`world: "MAIN"`, `run_at: "document_start"`, `all_frames: true`, `match_about_blank: true`)
   - `storage.js`, `content.js` (isolated world, `run_at: "document_idle"`, `all_frames: true`, `match_about_blank: true`)
 - **Web Accessible Resources**: `drawer.css` (`matches: ["<all_urls>"]`)
-- **Trigger Hotkey**: Listen for `Ctrl + Shift + A` directly inside `content.js` (capture-phase `keydown` with `e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.code === 'KeyA' && !e.repeat`, `e.preventDefault()`) — avoids Windows PowerToys Run capturing `Alt + Space` and works identically on English and Russian keyboard layouts. Also support `Escape` (layered dismiss: closes Settings sheet first, then manual edit box, then closes drawer and resumes playback).
+- **Trigger Hotkeys**: Listen for **`Ctrl + Space`** (`e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && e.code === 'Space'`) and **`Ctrl + Shift + A`** (`e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.code === 'KeyA'`) directly inside `content.js` (capture-phase `keydown`/`keyup`, `!e.repeat`, `e.preventDefault()`) — `Ctrl + Space` is ideal in fullscreen, while `Ctrl + Shift + A` always works in windowed mode (e.g., Opera binds `Ctrl + Space` to tab search outside fullscreen) and avoids Windows PowerToys Run (`Alt + Space`) while working identically on English and Russian keyboard layouts. Also support `Escape` (layered dismiss: closes open dropdowns/confirmations, Settings/Notebook/Vault overlays, or manual edit box first, then closes drawer and resumes playback).
 
 ---
 
@@ -75,7 +75,7 @@ Clean, calm Notion-meets-Kindle aesthetic with warm orange accents. Font stack: 
 ## 5. Core Architecture & Mechanics
 
 ### A. Fullscreen Drawer Mounting
-- On `Ctrl + Shift + A`, locate the active/playing `<video>` element in the frame (or forward via `postMessage` to child `<iframe>`s if the parent frame has no video).
+- On `Ctrl + Space` or `Ctrl + Shift + A` (or clicking the optional right-edge pull-tab), locate the active/playing `<video>` element in the frame (or forward via `postMessage` to child `<iframe>`s if the parent frame has no video).
 - Toggle pause/play (only resumes on close if Watch Buddy paused it) and open/close the drawer.
 - Mount the Shadow DOM host inside `document.fullscreenElement || document.body`.
 - Listen to `fullscreenchange` / `webkitfullscreenchange`: if the user enters/exits fullscreen while the drawer is open, re-parent the Shadow DOM host seamlessly (preserving scroll position and focus).
@@ -117,7 +117,7 @@ Clean, calm Notion-meets-Kindle aesthetic with warm orange accents. Font stack: 
 - **Dismiss / Clear**: Clicking `×` on the dictionary card closes only the card; clicking `×` on the focus chip or empty space in the drawer clears highlight, dictionary card, and focus chip.
 
 ### E. Session Memory & Screenshot Stripping
-- **Per-Episode Session**: Keyed by normalized tab URL (keeping `?v=` on YouTube and stripping noisy params/hashes) in `chrome.storage.local` (capped at 20 episodes × 40 text turns). Every `Ctrl + Shift + A` pause appends to the same episode conversation so Gemini remembers earlier questions from the same episode. Resettable via header **Reset Chat**.
+- **Per-Episode Session**: Keyed by normalized tab URL (keeping `?v=` on YouTube and stripping noisy params/hashes) in `chrome.storage.local` (capped at 20 episodes × 40 text turns). Every `Ctrl + Space` / `Ctrl + Shift + A` pause appends to the same episode conversation so Gemini remembers earlier questions from the same episode. Resettable via header **Reset Chat**.
 - **Screenshot Stripping (Critical for Cost)**: On each user message, `background.js` calls `chrome.tabs.captureVisibleTab(sender.tab.windowId, { format: 'jpeg', quality: 75 })` and sends it with the current turn only. Immediately after receiving Gemini's reply, only text turns (`[Timestamp] | Subtitle | Focus | User Q` + reply) are persisted via `storage.js` (zero base64 image data stored or re-sent).
 - **Saved Contexts**: Stored as named Markdown entries in `chrome.storage.local` (e.g., `Youjo Senki`; internal key `wb_show_bibles` retained for backwards compatibility). Each Saved Context includes Premise/Factions/Glossary, Current Plot State, and a Friction Log (recent grammar/idioms asked).
 - **Wrap Episode**: Clicking **Wrap Episode** sends the episode's Q&A log + spoiler-locked recent subtitles + active Saved Context to Gemini and saves the updated Markdown back to `chrome.storage.local`.

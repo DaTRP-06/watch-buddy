@@ -8,8 +8,11 @@
   // Constants
   // ---------------------------------------------------------------------------
   const STORAGE_KEY_THEME = 'wb_theme';
+  const STORAGE_KEY_SHOW_EDGE_TAB = 'wb_show_edge_tab';
+  const STORAGE_KEY_EDGE_TAB_TOP_PCT = 'wb_edge_tab_top_pct';
   const STORAGE_KEY_SHOW_BIBLES = 'wb_show_bibles';
   const STORAGE_KEY_ACTIVE_BIBLE = 'wb_active_bible_id';
+  const EDGE_TAB_IDLE_MS = 2500;
   const DEFAULT_THEME = 'slate';
   const DEFAULT_FOCUSED_PROMPT = 'Explain the focused phrase in this sentence.';
   const MAX_BUFFER_LINES = 15;
@@ -63,11 +66,12 @@
     trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>',
     restore: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>',
     rightArrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>',
-    removeFromBox: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2"/><path d="M14 14 4 4"/><path d="M12 4H4v8"/></svg>'
+    removeFromBox: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2"/><path d="M14 14 4 4"/><path d="M12 4H4v8"/></svg>',
+    chevronLeft: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>'
   };
 
   const Store = globalThis.WatchBuddyStorage;
-  const STARTER_BIBLE_TEMPLATE = `## Premise & Setting\n- \n\n## Characters & Factions\n- \n\n## Episode Log\n- \n\n## Dub Glossary & Recurring Terms\n- `;
+  const STARTER_BIBLE_TEMPLATE = `## Premise & Setting\n- \n\n## Cast\n- \n\n## Episode Log\n- \n\n## Dub Glossary & Recurring Terms\n- `;
 
   // ---------------------------------------------------------------------------
   // State
@@ -104,12 +108,23 @@
   const styledSelectControllers = [];
   let settingsState = {
     theme: DEFAULT_THEME,
+    showEdgeTab: true,
+    edgeTabTopPct: 50,
     apiKey: '',
     modelPreset: Store?.DEFAULT_MODEL || 'gemini-3.5-flash-lite',
     customModel: '',
     showBibles: [],
     activeBibleId: ''
   };
+  let edgeTabIdleTimer = null;
+  let lastEdgeMouseWakeAt = 0;
+  let openedViaEdgeTab = false;
+  let suppressOutsideClickUntil = 0;
+  let isDraggingEdgeTab = false;
+  let edgeTabDidDrag = false;
+  let suppressEdgeTabClick = false;
+  let edgeTabDragStartY = 0;
+  let edgeTabDragStartCenterY = 0;
   let ankiSettingsState = {
     ...(Store?.DEFAULT_ANKI_SETTINGS || {
       url: 'http://127.0.0.1:8765',
@@ -353,16 +368,29 @@
     try {
       if (!chrome?.storage?.local) return;
       chrome.storage.local.get(
-        [STORAGE_KEY_THEME, STORAGE_KEY_SHOW_BIBLES, STORAGE_KEY_ACTIVE_BIBLE],
+        [
+          STORAGE_KEY_THEME,
+          STORAGE_KEY_SHOW_EDGE_TAB,
+          STORAGE_KEY_EDGE_TAB_TOP_PCT,
+          STORAGE_KEY_SHOW_BIBLES,
+          STORAGE_KEY_ACTIVE_BIBLE
+        ],
         (result) => {
           if (chrome.runtime?.lastError) return;
           applyTheme(normalizeTheme(result?.[STORAGE_KEY_THEME]), false);
+          settingsState.showEdgeTab = result?.[STORAGE_KEY_SHOW_EDGE_TAB] !== false;
+          if (refs?.edgeTabToggle) {
+            refs.edgeTabToggle.checked = settingsState.showEdgeTab;
+          }
+          settingsState.edgeTabTopPct = clampEdgeTabTopPct(result?.[STORAGE_KEY_EDGE_TAB_TOP_PCT]);
+          applyEdgeTabPosition(settingsState.edgeTabTopPct);
           activeBibleRecord = resolveActiveBibleRecordFromStorage(
             result?.[STORAGE_KEY_SHOW_BIBLES],
             result?.[STORAGE_KEY_ACTIVE_BIBLE]
           );
           applyBadgeName(activeBibleRecord?.name || 'General Russian');
           updateWrapNudge(activeVideo);
+          syncEdgeTabVisibility();
         }
       );
       refreshSavedItemsCache();
@@ -396,6 +424,19 @@
       if (areaName !== 'local') return;
       if (changes[STORAGE_KEY_THEME]) {
         applyTheme(changes[STORAGE_KEY_THEME].newValue, false);
+      }
+      if (changes[STORAGE_KEY_SHOW_EDGE_TAB]) {
+        settingsState.showEdgeTab = changes[STORAGE_KEY_SHOW_EDGE_TAB].newValue !== false;
+        if (refs?.edgeTabToggle) {
+          refs.edgeTabToggle.checked = settingsState.showEdgeTab;
+        }
+        syncEdgeTabVisibility();
+      }
+      if (changes[STORAGE_KEY_EDGE_TAB_TOP_PCT]) {
+        settingsState.edgeTabTopPct = clampEdgeTabTopPct(
+          changes[STORAGE_KEY_EDGE_TAB_TOP_PCT].newValue
+        );
+        applyEdgeTabPosition(settingsState.edgeTabTopPct);
       }
       if (changes[STORAGE_KEY_SHOW_BIBLES] || changes[STORAGE_KEY_ACTIVE_BIBLE]) {
         if (!isContextMenuOpen && Date.now() >= suppressBadgeSyncUntil) {
@@ -1042,6 +1083,14 @@
       }
     });
 
+    video.addEventListener('play', () => {
+      scheduleEdgeTabIdleFade();
+    });
+
+    video.addEventListener('pause', () => {
+      wakeEdgeTab();
+    });
+
     video.addEventListener('loadedmetadata', () => {
       try {
         const tracks = video.textTracks;
@@ -1078,8 +1127,12 @@
       captureTimer = null;
       checkSpaNavigation();
       const video = findActiveVideo();
-      if (!video) return;
+      if (!video) {
+        syncEdgeTabVisibility();
+        return;
+      }
       attachVideoListeners(video);
+      syncEdgeTabVisibility();
       // Avoid overwriting paused state redundantly while drawer is open and video is paused
       if (isOpen && video.paused) return;
       captureCurrentSubtitleSnapshot(video);
@@ -1112,6 +1165,7 @@
       attachVideoListeners(existingVideo);
       captureCurrentSubtitleSnapshot(existingVideo);
     }
+    syncEdgeTabVisibility();
   }
 
   // ---------------------------------------------------------------------------
@@ -2574,7 +2628,7 @@
     const hint = document.createElement('div');
     hint.className = 'wb-hint';
     hint.innerHTML =
-      '<span><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>A</kbd> toggle</span><span><kbd>Esc</kbd> close &amp; resume</span>';
+      '<span><kbd>Ctrl</kbd>+<kbd>Space</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd></span><span><kbd>Esc</kbd> close &amp; resume</span>';
 
     footer.append(focusBar, inputRow, hint);
 
@@ -2628,7 +2682,24 @@
       themeButtons[opt.id] = btn;
       themeGrid.appendChild(btn);
     }
-    themeSection.append(themeLabel, themeGrid);
+    const edgeTabToggleRow = document.createElement('label');
+    edgeTabToggleRow.className = 'wb-anki-toggle wb-edge-tab-toggle-row';
+    const edgeTabToggle = document.createElement('input');
+    edgeTabToggle.type = 'checkbox';
+    edgeTabToggle.checked = settingsState.showEdgeTab !== false;
+    edgeTabToggle.addEventListener('change', async () => {
+      const nextVal = Boolean(edgeTabToggle.checked);
+      settingsState.showEdgeTab = nextVal;
+      syncEdgeTabVisibility();
+      if (Store?.saveSettings) {
+        await Store.saveSettings({ showEdgeTab: nextVal });
+      }
+    });
+    const edgeTabToggleText = document.createElement('span');
+    edgeTabToggleText.textContent = 'Show edge pull-tab (mouse toggle)';
+    edgeTabToggleRow.append(edgeTabToggle, edgeTabToggleText);
+
+    themeSection.append(themeLabel, themeGrid, edgeTabToggleRow);
 
     // API Key section
     const apiSection = document.createElement('div');
@@ -3657,12 +3728,89 @@
     toast.setAttribute('role', 'status');
     toast.setAttribute('aria-live', 'polite');
 
+    const blockEdgeEvent = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+    };
+    const edgeTab = document.createElement('button');
+    edgeTab.type = 'button';
+    edgeTab.className = 'wb-edge-tab';
+    edgeTab.hidden = true;
+    edgeTab.title = 'Open WatchBuddy (Ctrl+Space / Ctrl+Shift+A)';
+    edgeTab.setAttribute('aria-label', 'Open WatchBuddy (Ctrl+Space / Ctrl+Shift+A)');
+    edgeTab.innerHTML = ICONS.chevronLeft;
+    edgeTab.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      blockEdgeEvent(e);
+      isDraggingEdgeTab = true;
+      edgeTabDidDrag = false;
+      edgeTabDragStartY = e.clientY;
+      const rect = edgeTab.getBoundingClientRect();
+      edgeTabDragStartCenterY = rect.top + rect.height / 2;
+      edgeTab.classList.remove('wb-edge-tab-idle');
+      clearEdgeTabIdleTimer();
+      try {
+        edgeTab.setPointerCapture?.(e.pointerId);
+      } catch {
+        // Ignore if pointer capture isn't supported.
+      }
+    });
+    edgeTab.addEventListener('pointermove', (e) => {
+      if (!isDraggingEdgeTab) return;
+      blockEdgeEvent(e);
+      const deltaY = e.clientY - edgeTabDragStartY;
+      if (!edgeTabDidDrag && Math.abs(deltaY) < 5) return;
+      edgeTabDidDrag = true;
+      edgeTab.classList.add('wb-edge-tab-dragging');
+      const vh = window.innerHeight || document.documentElement?.clientHeight || 1;
+      const nextPct = clampEdgeTabTopPct(((edgeTabDragStartCenterY + deltaY) / vh) * 100);
+      settingsState.edgeTabTopPct = nextPct;
+      applyEdgeTabPosition(nextPct);
+    });
+    const finishEdgeTabDrag = (e) => {
+      if (!isDraggingEdgeTab) return;
+      isDraggingEdgeTab = false;
+      edgeTab.classList.remove('wb-edge-tab-dragging');
+      try {
+        if (edgeTab.hasPointerCapture?.(e.pointerId)) {
+          edgeTab.releasePointerCapture?.(e.pointerId);
+        }
+      } catch {
+        // Ignore if pointer capture release fails.
+      }
+      if (edgeTabDidDrag) {
+        edgeTabDidDrag = false;
+        suppressEdgeTabClick = true;
+        setTimeout(() => {
+          suppressEdgeTabClick = false;
+        }, 0);
+        if (Store?.saveSettings) {
+          Store.saveSettings({ edgeTabTopPct: settingsState.edgeTabTopPct }).catch(() => {});
+        }
+      }
+      scheduleEdgeTabIdleFade();
+    };
+    edgeTab.addEventListener('pointerup', finishEdgeTabDrag);
+    edgeTab.addEventListener('pointercancel', finishEdgeTabDrag);
+    edgeTab.addEventListener('mousedown', blockEdgeEvent);
+    edgeTab.addEventListener('click', (e) => {
+      blockEdgeEvent(e);
+      if (suppressEdgeTabClick) return;
+      if (isOpen) {
+        closeDrawer();
+      } else {
+        openDrawer({ fromEdgeTab: true });
+      }
+    });
+
     drawer.append(header, contentWrap);
-    root.append(drawer, toast);
+    root.append(edgeTab, drawer, toast);
     shadow.append(stylesheet, root);
 
     refs = {
       root,
+      edgeTab,
       drawer,
       badge,
       badgeText,
@@ -3726,6 +3874,7 @@
       batchDeleteBtn,
       batchSendBtn,
       themeButtons,
+      edgeTabToggle,
       apiKeyInput,
       apiKeyStatus,
       modelSelect,
@@ -5233,6 +5382,9 @@
     settingsState = nextSettings;
     ankiSettingsState = nextAnki;
     applyTheme(settingsState.theme, false);
+    if (refs.edgeTabToggle) {
+      refs.edgeTabToggle.checked = settingsState.showEdgeTab !== false;
+    }
     if (shadow?.activeElement !== refs.apiKeyInput) {
       refs.apiKeyInput.value = settingsState.apiKey;
     }
@@ -5373,7 +5525,7 @@
         continue;
       }
 
-      const h3Match = line.match(/^###\s+(.*)$/);
+      const h3Match = line.match(/^#{3,6}\s+(.*)$/);
       if (h3Match) {
         currentList = null;
         const h3 = document.createElement('h4');
@@ -5673,11 +5825,79 @@
     }
   }
 
-  function mountHost() {
+  function clampEdgeTabTopPct(value) {
+    const num = Number(value);
+    if (!Number.isFinite(num)) return 50;
+    return Math.min(92, Math.max(8, num));
+  }
+
+  function applyEdgeTabPosition(pct) {
+    const clamped = clampEdgeTabTopPct(pct);
+    if (refs?.edgeTab) {
+      refs.edgeTab.style.top = `${clamped.toFixed(2)}%`;
+    }
+  }
+
+  function clearEdgeTabIdleTimer() {
+    if (edgeTabIdleTimer !== null) {
+      clearTimeout(edgeTabIdleTimer);
+      edgeTabIdleTimer = null;
+    }
+  }
+
+  function scheduleEdgeTabIdleFade() {
+    clearEdgeTabIdleTimer();
+    if (!refs?.edgeTab || refs.edgeTab.hidden || isOpen) return;
+    const video = findActiveVideo();
+    if (!video || video.paused || video.ended) return;
+    edgeTabIdleTimer = setTimeout(() => {
+      edgeTabIdleTimer = null;
+      if (!refs?.edgeTab || refs.edgeTab.hidden || isOpen) return;
+      const liveVideo = findActiveVideo();
+      if (liveVideo && !liveVideo.paused && !liveVideo.ended) {
+        refs.edgeTab.classList.add('wb-edge-tab-idle');
+      }
+    }, EDGE_TAB_IDLE_MS);
+  }
+
+  function wakeEdgeTab() {
+    if (!refs?.edgeTab || refs.edgeTab.hidden || isOpen) return;
+    refs.edgeTab.classList.remove('wb-edge-tab-idle');
+    scheduleEdgeTabIdleFade();
+  }
+
+  function handleEdgeTabPointerActivity() {
+    if (isOpen || !refs?.edgeTab || refs.edgeTab.hidden) return;
+    const now = Date.now();
+    if (now - lastEdgeMouseWakeAt < 200) return;
+    lastEdgeMouseWakeAt = now;
+    wakeEdgeTab();
+  }
+
+  function syncEdgeTabVisibility() {
+    const video = findActiveVideo();
+    const shouldShow = settingsState.showEdgeTab !== false && Boolean(video) && !isOpen;
+    if (shouldShow) {
+      mountHost({ allowTheaterFallback: false });
+      if (refs?.edgeTab) {
+        applyEdgeTabPosition(settingsState.edgeTabTopPct);
+        refs.edgeTab.hidden = false;
+        scheduleEdgeTabIdleFade();
+      }
+    } else {
+      clearEdgeTabIdleTimer();
+      if (refs?.edgeTab) {
+        refs.edgeTab.hidden = true;
+        refs.edgeTab.classList.remove('wb-edge-tab-idle');
+      }
+    }
+  }
+
+  function mountHost({ allowTheaterFallback = true } = {}) {
     ensureDrawerBuilt();
 
     const fsEl = getFullscreenElement();
-    if (fsEl && fsEl.tagName === 'VIDEO') {
+    if (allowTheaterFallback && fsEl && fsEl.tagName === 'VIDEO') {
       enterTheaterFallback(fsEl);
     }
 
@@ -5707,10 +5927,11 @@
   function handleFullscreenChange() {
     if (!hostEl) return;
     if (isOpen) {
-      mountHost();
+      mountHost({ allowTheaterFallback: true });
       focusInput();
-    } else if (getFullscreenElement() && getFullscreenElement().tagName !== 'VIDEO') {
-      mountHost();
+    } else {
+      mountHost({ allowTheaterFallback: false });
+      syncEdgeTabVisibility();
     }
   }
 
@@ -6254,7 +6475,7 @@
   // ---------------------------------------------------------------------------
   // Drawer Open / Close / Toggle
   // ---------------------------------------------------------------------------
-  function openDrawer() {
+  function openDrawer({ fromEdgeTab = false } = {}) {
     checkSpaNavigation();
     activeVideo = findActiveVideo();
     if (activeVideo) {
@@ -6272,6 +6493,8 @@
     refreshActiveBibleBadge();
     refreshSavedItemsCache();
     isOpen = true;
+    openedViaEdgeTab = Boolean(fromEdgeTab);
+    syncEdgeTabVisibility();
     manualOverride = false;
     isManualOpen = false;
     refs.manualBox.hidden = true;
@@ -6341,6 +6564,7 @@
   function closeDrawer() {
     if (!isOpen) return;
     isOpen = false;
+    openedViaEdgeTab = false;
     isManualOpen = false;
     if (introTimer) {
       clearTimeout(introTimer);
@@ -6369,6 +6593,7 @@
       }
       pausedByExtension = false;
     }
+    syncEdgeTabVisibility();
   }
 
   function toggleDrawer() {
@@ -6396,9 +6621,16 @@
     }
   }
 
+  function isToggleShortcut(e) {
+    if (e.repeat) return false;
+    const isCtrlSpace = e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && e.code === 'Space';
+    const isCtrlShiftA = e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.code === 'KeyA';
+    return isCtrlSpace || isCtrlShiftA;
+  }
+
   function handleKeyDown(e) {
-    // Ctrl + Shift + A: toggle drawer and pause/resume video
-    if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.code === 'KeyA' && !e.repeat) {
+    // Ctrl + Space (or Ctrl + Shift + A fallback): toggle drawer and pause/resume video
+    if (isToggleShortcut(e)) {
       const hasVideo = Boolean(findActiveVideo());
       if (hasVideo || isOpen) {
         e.preventDefault();
@@ -6494,8 +6726,57 @@
   // ---------------------------------------------------------------------------
   loadInitialSettings();
   startSubtitleObservers();
+  function isEventInsideHost(e) {
+    if (!hostEl) return false;
+    if (typeof e?.composedPath === 'function') {
+      const path = e.composedPath();
+      if (Array.isArray(path) && path.includes(hostEl)) return true;
+    }
+    return isInsideHost(e?.target);
+  }
+
+  function handleOutsidePointerDown(e) {
+    if (!isOpen || !openedViaEdgeTab || e.button !== 0) return;
+    if (isEventInsideHost(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    suppressOutsideClickUntil = Date.now() + 400;
+    closeDrawer();
+  }
+
+  function handleSuppressedOutsideMouseEvent(e) {
+    if (Date.now() >= suppressOutsideClickUntil) return;
+    if (isEventInsideHost(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+  }
+
+  function handleKeyUp(e) {
+    if (
+      e.ctrlKey &&
+      !e.shiftKey &&
+      !e.altKey &&
+      !e.metaKey &&
+      e.code === 'Space' &&
+      (Boolean(findActiveVideo()) || isOpen)
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+    }
+  }
+
   window.addEventListener('keydown', handleKeyDown, true);
+  window.addEventListener('keyup', handleKeyUp, true);
+  window.addEventListener('pointerdown', handleOutsidePointerDown, true);
+  window.addEventListener('mousedown', handleSuppressedOutsideMouseEvent, true);
+  window.addEventListener('mouseup', handleSuppressedOutsideMouseEvent, true);
+  window.addEventListener('click', handleSuppressedOutsideMouseEvent, true);
   window.addEventListener('mouseup', handleTokenMouseUp, true);
+  window.addEventListener('mousemove', handleEdgeTabPointerActivity, { passive: true });
+  window.addEventListener('pointermove', handleEdgeTabPointerActivity, { passive: true });
   window.addEventListener('message', handleWindowMessage);
   window.addEventListener('popstate', checkSpaNavigation);
   document.addEventListener('yt-navigate-finish', checkSpaNavigation);

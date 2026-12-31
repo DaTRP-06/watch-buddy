@@ -21,6 +21,8 @@
 
   const KEYS = {
     THEME: 'wb_theme',
+    SHOW_EDGE_TAB: 'wb_show_edge_tab',
+    EDGE_TAB_TOP_PCT: 'wb_edge_tab_top_pct',
     GEMINI_API_KEY: 'wb_gemini_api_key',
     GEMINI_MODEL: 'wb_gemini_model',
     GEMINI_CUSTOM_MODEL: 'wb_gemini_custom_model',
@@ -171,9 +173,17 @@
     return value === 'paper' || value === 'paper-warm' ? 'paper' : 'slate';
   }
 
+  function clampEdgeTabTopPct(value) {
+    const num = Number(value);
+    if (!Number.isFinite(num)) return 50;
+    return Math.min(92, Math.max(8, num));
+  }
+
   async function getSettings() {
     const raw = await storageGet([
       KEYS.THEME,
+      KEYS.SHOW_EDGE_TAB,
+      KEYS.EDGE_TAB_TOP_PCT,
       KEYS.GEMINI_API_KEY,
       KEYS.GEMINI_MODEL,
       KEYS.GEMINI_CUSTOM_MODEL,
@@ -182,6 +192,8 @@
     ]);
 
     const theme = normalizeTheme(raw[KEYS.THEME]);
+    const showEdgeTab = raw[KEYS.SHOW_EDGE_TAB] !== false;
+    const edgeTabTopPct = clampEdgeTabTopPct(raw[KEYS.EDGE_TAB_TOP_PCT]);
     const apiKey = String(raw[KEYS.GEMINI_API_KEY] || '').trim();
     const modelPreset = String(raw[KEYS.GEMINI_MODEL] || DEFAULT_MODEL).trim() || DEFAULT_MODEL;
     const customModel = String(raw[KEYS.GEMINI_CUSTOM_MODEL] || '').trim();
@@ -194,6 +206,8 @@
 
     return {
       theme,
+      showEdgeTab,
+      edgeTabTopPct,
       apiKey,
       modelPreset,
       customModel,
@@ -207,6 +221,12 @@
     const payload = {};
     if (partial.theme !== undefined) {
       payload[KEYS.THEME] = normalizeTheme(partial.theme);
+    }
+    if (partial.showEdgeTab !== undefined) {
+      payload[KEYS.SHOW_EDGE_TAB] = Boolean(partial.showEdgeTab);
+    }
+    if (partial.edgeTabTopPct !== undefined) {
+      payload[KEYS.EDGE_TAB_TOP_PCT] = clampEdgeTabTopPct(partial.edgeTabTopPct);
     }
     if (partial.apiKey !== undefined) {
       payload[KEYS.GEMINI_API_KEY] = String(partial.apiKey || '').trim();

@@ -80,6 +80,97 @@
   --scrollbar-thumb-hover: rgba(28, 25, 23, 0.3);
 }
 
+/* Optional Right-Edge Pull-Tab (mouse toggle when drawer is closed) */
+.wb-edge-tab {
+  position: fixed;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 56px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-right: 0;
+  border-radius: 10px 0 0 10px;
+  background: rgba(20, 20, 22, 0.72);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  opacity: 0.25;
+  z-index: 5;
+  box-shadow: -2px 4px 14px rgba(0, 0, 0, 0.24);
+  transition:
+    opacity 260ms ease,
+    width 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms ease,
+    color 160ms ease,
+    background-color 160ms ease;
+}
+
+.wb-root[data-theme="paper"] .wb-edge-tab {
+  background: rgba(245, 242, 235, 0.78);
+  border-color: rgba(28, 25, 23, 0.18);
+  box-shadow: -2px 4px 12px rgba(28, 25, 23, 0.14);
+}
+
+.wb-edge-tab[hidden] {
+  display: none;
+}
+
+.wb-edge-tab.wb-edge-tab-idle {
+  opacity: 0.07;
+  transition:
+    opacity 520ms ease,
+    width 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms ease,
+    color 160ms ease,
+    background-color 160ms ease;
+}
+
+.wb-edge-tab:hover,
+.wb-edge-tab.wb-edge-tab-idle:hover,
+.wb-edge-tab:focus-visible {
+  opacity: 0.92;
+  width: 27px;
+  border-color: var(--accent);
+  color: var(--accent);
+  outline: none;
+  transition:
+    opacity 140ms ease,
+    width 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 140ms ease,
+    color 140ms ease,
+    background-color 140ms ease;
+}
+
+.wb-edge-tab.wb-edge-tab-dragging {
+  cursor: grabbing;
+  opacity: 0.92;
+  width: 27px;
+  border-color: var(--accent);
+  color: var(--accent);
+  transition: none;
+}
+
+.wb-edge-tab svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+  flex-shrink: 0;
+}
+
+.wb-edge-tab-toggle-row {
+  margin-top: 2px;
+}
+
 /* Drawer shell — floating rounded card in both windowed and fullscreen modes */
 .wb-drawer {
   position: fixed;
@@ -1745,9 +1836,18 @@
 }
 
 .wb-nb-h3 {
-  font-size: 12px;
+  margin: 4px 0 -2px;
+  font-size: 11px;
   font-weight: 600;
-  color: var(--text-primary);
+  letter-spacing: 0.02em;
+  line-height: 1.25;
+  color: var(--text-secondary);
+  padding-left: 7px;
+  border-left: 2px solid var(--border);
+}
+
+.wb-nb-h2 + .wb-nb-h3 {
+  margin-top: 0;
 }
 
 .wb-nb-p {

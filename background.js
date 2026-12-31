@@ -685,8 +685,10 @@ Return ONLY the updated Show Bible Markdown (no surrounding code fences, no prea
 CONSOLIDATE IN PLACE — do NOT blindly append paragraphs. Keep the entire Show Bible compact (under ~1,200 words) with these exact sections:
 ## Premise & Setting
 (1–2 sentences; keep unchanged unless a major world shift occurred.)
-## Characters & Factions
-(Update existing entries in place when new backstories or allegiances are revealed; add newly introduced important characters.)
+## Cast
+(Migrate any existing \`## Characters & Factions\` heading into \`## Cast\`. Update returning characters in place as their roles, backstories, or allegiances evolve; preserve Russian dub transliterations alongside English names; add newly introduced important characters; and fold or drop one-off extras so the file stays concise.
+- Small casts (< 10 recurring characters): keep as a clean, flat bullet list — do not force artificial groups.
+- Larger casts (10+ recurring characters, or shows with distinct sides): group characters under concise \`###\` sub-headings that naturally fit the show's genre (e.g., factions/military units for war or fantasy, clubs/family/friend groups for romance or slice-of-life, investigators/suspects for mysteries).)
 ## Episode Log
 (Add 2–3 tight bullet points for ${episodeContextLabel}; compress older episode summaries if the file grows long.)
 ## Dub Glossary & Recurring Terms

@@ -6,7 +6,7 @@
   const STARTER_BIBLE_TEMPLATE = `## Premise & Setting
 - 
 
-## Characters & Factions
+## Cast
 - 
 
 ## Episode Log
@@ -17,6 +17,7 @@
 
   const body = document.body;
   const themeButtons = Array.from(document.querySelectorAll('[data-set-theme]'));
+  const showEdgeTabToggle = document.getElementById('show-edge-tab-toggle');
 
   const keyInput = document.getElementById('gemini-key-input');
   const keySaveBtn = document.getElementById('gemini-key-save');
@@ -117,6 +118,7 @@
 
   let state = {
     theme: 'slate',
+    showEdgeTab: true,
     apiKey: '',
     modelPreset: Store.DEFAULT_MODEL,
     customModel: '',
@@ -619,6 +621,9 @@
       const isActive = btn.dataset.setTheme === active;
       btn.classList.toggle('active', isActive);
       btn.setAttribute('aria-pressed', String(isActive));
+    }
+    if (showEdgeTabToggle) {
+      showEdgeTabToggle.checked = state.showEdgeTab !== false;
     }
   }
 
@@ -1709,6 +1714,12 @@
       await Store.saveSettings({ theme: state.theme });
     });
   }
+  if (showEdgeTabToggle) {
+    showEdgeTabToggle.addEventListener('change', async () => {
+      state.showEdgeTab = Boolean(showEdgeTabToggle.checked);
+      await Store.saveSettings({ showEdgeTab: state.showEdgeTab });
+    });
+  }
 
   async function handleSaveKey() {
     const apiKey = keyInput.value.trim();
@@ -2086,6 +2097,7 @@
       if (areaName !== 'local') return;
       if (
         changes[Store.KEYS.THEME] ||
+        changes[Store.KEYS.SHOW_EDGE_TAB] ||
         changes[Store.KEYS.SHOW_BIBLES] ||
         changes[Store.KEYS.ACTIVE_BIBLE_ID]
       ) {
